@@ -68,21 +68,24 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
             ? ` · ${subTeamCount} ${subTeamCount === 1 ? "squad" : "squads"}`
             : ""}
         </span>
-        <div className={`bar${flagged ? " hot" : ""}`}>
-          <span>Exceeding+</span>
-          <div className="t">
-            <div className="f" style={{ width: `${Math.min(100, d.exceedingPlusShare * 100)}%` }} />
-            {/* The guide line is drawn from the flag, not the constant: a
-                viewer who may not know the status may not see where the
-                line sits either. */}
-            {team.flag && (
+        {/* The Exceeding+ bar is a measure against the guide, so it only
+            appears for a viewer entitled to the guide. Everyone else gets the
+            headcount above and the full level breakdown on expand. */}
+        {team.flag && (
+          <div className={`bar${flagged ? " hot" : ""}`}>
+            <span>Exceeding+</span>
+            <div className="t">
+              <div
+                className="f"
+                style={{ width: `${Math.min(100, d.exceedingPlusShare * 100)}%` }}
+              />
               <div className="mk" style={{ left: `${EXCEEDING_PLUS_THRESHOLD * 100}%` }} />
-            )}
+            </div>
+            <span>
+              {d.exceedingPlusCount} · {pct(d.exceedingPlusShare)}
+            </span>
           </div>
-          <span>
-            {d.exceedingPlusCount} · {pct(d.exceedingPlusShare)}
-          </span>
-        </div>
+        )}
       </summary>
 
       <div className="detail">

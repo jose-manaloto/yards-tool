@@ -102,10 +102,16 @@ export function summarise(input: AssistantInput): AssistantAnswer {
   if (!flag) {
     // No guide mentioned, and nothing about crossing one. Describing the
     // spread is still useful preparation; implying a target is not.
-    const top = distribution.counts.filter((c) => c.level.isExceedingOrAbove);
-    const topCount = top.reduce((sum, c) => sum + c.count, 0);
+    // Level by level, with no Exceeding+ total: that grouping only exists to
+    // be measured against the guide, which this viewer is not shown.
+    const spread = distribution.counts
+      .filter((c) => c.count > 0)
+      .slice()
+      .reverse()
+      .map((c) => `${c.count} ${c.level.label}`)
+      .join(", ");
     summary.push(
-      `${teamName} has ${distribution.headcount} ${distribution.headcount === 1 ? "person" : "people"} rated this cycle: ${topCount} at Exceeding or above, ${distribution.headcount - topCount} below that.`,
+      `${teamName} has ${distribution.headcount} ${distribution.headcount === 1 ? "person" : "people"} rated this cycle: ${spread}.`,
     );
     questions.push(`What does each level look like on ${teamName} this cycle?`);
     questions.push("Is the evidence written down strong enough to stand on its own?");

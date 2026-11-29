@@ -77,10 +77,14 @@ export function CalibrationView({
             <h1>{view.root.name}</h1>
             {view.root.distribution ? (
               <p className="lede">
-                {view.root.distribution.headcount} people ·{" "}
-                {pct(view.root.distribution.exceedingPlusShare)} rated Exceeding or above
-                {/* The guide is named only for a viewer entitled to the flag. */}
-                {view.root.flag ? `, against a ${thresholdPct} guide.` : "."}
+                {view.root.distribution.headcount} people
+                {/* The Exceeding+ share only means something measured against
+                    the guide, so it travels with the flag. Showing the number
+                    while hiding the line is the same leak, one subtraction
+                    away. */}
+                {view.root.flag
+                  ? ` · ${pct(view.root.distribution.exceedingPlusShare)} rated Exceeding or above, against a ${thresholdPct} guide.`
+                  : " rated this cycle."}
               </p>
             ) : view.root.withheldReason === "BELOW_MIN_SIZE" ? (
               <p className="lede">
@@ -107,10 +111,20 @@ export function CalibrationView({
                 <b>{view.root.distribution.headcount}</b>
                 <span>people in scope</span>
               </div>
-              <div className="stat">
-                <b>{pct(view.root.distribution.exceedingPlusShare)}</b>
-                <span>Exceeding or above</span>
-              </div>
+              {view.root.flag ? (
+                <div className="stat">
+                  <b>{pct(view.root.distribution.exceedingPlusShare)}</b>
+                  <span>Exceeding or above</span>
+                </div>
+              ) : (
+                <div className="stat">
+                  <b>
+                    {view.root.distribution.counts.find((c) => c.level.key === "EXCEEDING")?.count ??
+                      0}
+                  </b>
+                  <span>rated Exceeding</span>
+                </div>
+              )}
               {/* On a leaf team there are no child groups to count, so the
                   tile reports this team's own status rather than a zero that
                   contradicts the headline. */}

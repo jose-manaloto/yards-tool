@@ -88,6 +88,26 @@ test("a team lead's flag status is absent from both payloads, not just unrendere
   }
 });
 
+test("the Exceeding+ aggregate is absent from both payloads for a team lead", async () => {
+  // The share exists to be measured against the guide. Sending it to someone
+  // who cannot see the guide leaks the same fact, one subtraction away.
+  const [html, mcp] = await Promise.all([
+    webPayload(mara, `/team/${productTeamId}`),
+    mcpPayload(mara, deptView),
+  ]);
+
+  assert.doesNotMatch(html, /exceedingPlusShare/, "web must not carry the share");
+  assert.doesNotMatch(html, /Exceeding or above/, "web must not render the aggregate label");
+
+  const parsed = JSON.parse(mcp);
+  assert.equal(parsed.departmentExceedingPlusShare, null);
+  for (const team of parsed.teams) {
+    assert.equal(team.exceedingPlusShare, undefined, `${team.name} must omit the share`);
+    // The level breakdown is still there: nothing useful was taken away.
+    assert.ok(Array.isArray(team.levels) && team.levels.length === 5);
+  }
+});
+
 test("the same request as a department leader does carry the flag", async () => {
   // Without this, the test above could pass because the feature is broken.
   const [html, mcp] = await Promise.all([
@@ -96,6 +116,9 @@ test("the same request as a department leader does carry the flag", async () => 
   ]);
   assert.match(html, /flagged|Flagged/, "the web payload names the flag for Belle");
   assert.match(mcp, /"flagged"\s*:/, "the MCP payload names the flag for Belle");
+  // And the aggregate the team lead was denied.
+  assert.match(html, /Exceeding or above/, "Belle sees the aggregate label");
+  assert.match(mcp, /exceedingPlusShare/, "Belle's payload carries the share");
 });
 
 test("a suppressed team's distribution is absent from both payloads", async () => {

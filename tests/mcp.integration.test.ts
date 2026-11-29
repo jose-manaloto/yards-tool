@@ -382,8 +382,11 @@ test("a team lead is told the flag is withheld, not that there is no flag", asyn
   assert.equal(product.flagged, undefined, "must not assert a flag status");
   assert.equal(product.flagStatus, "withheld");
   assert.ok(str(product.flagStatusReason).length > 10);
-  // The numbers she is entitled to are still there.
-  assert.equal(typeof product.exceedingPlusShare, "number");
+  // The Exceeding+ share goes with the flag — it exists to be measured
+  // against the guide — but the level breakdown she is entitled to remains.
+  assert.equal(product.exceedingPlusShare, undefined);
+  assert.equal(typeof product.headcount, "number");
+  assert.equal((product.levels as Json[]).length, 5);
   await client.close();
 });
 
