@@ -191,9 +191,15 @@ test("rating history includes the written reason for a change", async () => {
     arguments: { cycleName: "Q4 FY26", personId: rows[0].personId },
   });
   const changes = (result.structuredContent as any).changes;
-  assert.equal(changes.length, 2);
-  assert.equal(changes[0].isCurrent, false);
-  assert.equal(changes[1].isCurrent, true);
-  assert.ok(changes[1].reason.length > 10);
+  // Length is not asserted: ratings change during a demo, and a literal here
+  // would fail for reasons that are not bugs.
+  assert.ok(changes.length >= 2, "an original proposal plus at least one change");
+  assert.equal(changes.filter((c: any) => c.isCurrent).length, 1, "exactly one current");
+  assert.equal(changes.at(-1).isCurrent, true, "the chain tail is current");
+  assert.equal(changes[0].reason, null, "an original proposal carries no reason");
+  assert.ok(
+    changes.slice(1).every((c: any) => typeof c.reason === "string" && c.reason.trim().length > 0),
+    "every superseding change carries a written reason",
+  );
   await client.close();
 });

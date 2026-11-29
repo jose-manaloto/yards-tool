@@ -822,6 +822,14 @@ button.ghost:hover {
   font-size: 14px;
 }
 
+/* Inline after the author, smaller: the date is context, not a heading. */
+.history-list .when {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .history-list .reason {
   display: block;
   color: var(--muted);
@@ -872,6 +880,19 @@ button:disabled {
   .people-table .col-changes {
     display: none;
   }
+}
+
+/* The reason behind the current rating is the audit trail the brief asks
+   for, so it is shown outright rather than folded into history. */
+.current-reason {
+  background: var(--surface);
+  border: 1px solid var(--line-faint);
+  border-left: 3px solid var(--fill);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
 }
 
 /* ---------- change rating dialog ---------- */

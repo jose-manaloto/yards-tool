@@ -15,6 +15,8 @@ export interface HistoryEntry {
   levelLabel: string;
   changedBy: string;
   reason: string | null;
+  /** ISO string; formatted in the browser so it reads in the viewer's locale. */
+  at: string;
 }
 
 export interface PersonRow {
@@ -25,11 +27,29 @@ export interface PersonRow {
   isExceedingOrAbove: boolean;
   evidence: string | null;
   proposedBy: string;
+  /** Superseded rows, oldest first. */
   history: HistoryEntry[];
+  /**
+   * The reason written when the current rating was set. Null on an original
+   * proposal — a reason is only required once a rating supersedes another.
+   */
+  currentReason: string | null;
+  currentAt: string;
   canChange: boolean;
 }
 
 const THIN_EVIDENCE = 40;
+
+/** Dates are absolute, not relative: "3 days ago" is useless in an audit trail. */
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 /**
  * One person as a table row. Expanding shows the evidence and history in
@@ -108,18 +128,33 @@ export function RatingRow({
               <p className="evidence">
                 {person.evidence?.trim() || "No evidence written for this rating."}
               </p>
-              <p className="note">Proposed by {person.proposedBy}.</p>
+              <p className="note">
+                {person.history.length > 0 ? "Changed" : "Proposed"} by {person.proposedBy} ·{" "}
+                {formatDate(person.currentAt)}
+              </p>
+
+              {person.currentReason && (
+                <div className="current-reason">
+                  <p className="kicker">Reason for the current rating</p>
+                  <p>{person.currentReason}</p>
+                </div>
+              )}
 
               {person.history.length > 0 && (
                 <ol className="history-list">
                   {person.history.map((h, i) => (
                     <li key={i}>
-                      <strong>{h.levelLabel}</strong> · {h.changedBy}
+                      <strong>{h.levelLabel}</strong> · {h.changedBy}{" "}
+                      <span className="when">{formatDate(h.at)}</span>
                       {h.reason && <span className="reason">“{h.reason}”</span>}
                     </li>
                   ))}
                   <li>
-                    <strong>{person.currentLevelLabel}</strong> · current
+                    <strong>{person.currentLevelLabel}</strong> · {person.proposedBy} · current{" "}
+                    <span className="when">{formatDate(person.currentAt)}</span>
+                    {person.currentReason && (
+                      <span className="reason">“{person.currentReason}”</span>
+                    )}
                   </li>
                 </ol>
               )}

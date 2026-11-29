@@ -377,6 +377,16 @@ export async function changeRating({
     );
   }
 
+  // The author is written to the new row, so a viewer who no longer exists
+  // must be refused here rather than failing later on a foreign key.
+  const author = await prisma.person.findUnique({
+    where: { id: viewer.personId },
+    select: { id: true },
+  });
+  if (!author) {
+    throw new RatingChangeError("Your session is out of date. Sign in again to continue.");
+  }
+
   const current = await prisma.rating.findUniqueOrThrow({
     where: { id: ratingId },
     include: { cycle: true, level: true },

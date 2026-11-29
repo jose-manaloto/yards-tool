@@ -68,10 +68,13 @@ export function PeopleSection({ data }: { data: TeamForChange }) {
                 evidence: p.current.evidence,
                 proposedBy:
                   `${p.current.proposedBy.firstName} ${p.current.proposedBy.lastName ?? ""}`.trim(),
+                currentReason: p.current.reason,
+                currentAt: p.current.createdAt.toISOString(),
                 history: p.history.map((h) => ({
                   levelLabel: h.level.label,
                   changedBy: `${h.proposedBy.firstName} ${h.proposedBy.lastName ?? ""}`.trim(),
                   reason: h.reason,
+                  at: h.createdAt.toISOString(),
                 })),
                 canChange: p.canChange,
               }}

@@ -55,9 +55,22 @@ export function decodeViewer(raw: string | undefined): Viewer | null {
   return { personId, role: role as Role };
 }
 
+/**
+ * The signed cookie only proves the value was not tampered with, not that the
+ * person still exists — reseeding the database invalidates every id. Checking
+ * here means a stale session is treated as signed out, instead of failing
+ * later on a foreign key when something is written.
+ */
 export async function getViewer(): Promise<Viewer | null> {
   const store = await cookies();
-  return decodeViewer(store.get(COOKIE_NAME)?.value);
+  const viewer = decodeViewer(store.get(COOKIE_NAME)?.value);
+  if (!viewer) return null;
+
+  const exists = await prisma.person.findUnique({
+    where: { id: viewer.personId },
+    select: { id: true },
+  });
+  return exists ? viewer : null;
 }
 
 /** Throws rather than returning null, so a missing check fails loudly. */
