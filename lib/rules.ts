@@ -1,0 +1,216 @@
+/**
+ * Calibration rules. Pure functions over plain data — no database, no I/O —
+ * so every rule can be tested directly and behaves identically at team,
+ * department and company level.
+ *
+ * The rules calculate. People decide.
+ */
+
+export const EXCEEDING_PLUS_THRESHOLD = 0.4;
+export const MIN_GROUP_SIZE = 5;
+
+export type LevelKey = "BELOW" | "DEVELOPING" | "STRONG" | "EXCEEDING" | "EXCEPTIONAL";
+
+export interface Level {
+  key: LevelKey;
+  label: string;
+  ordinal: number;
+  isExceedingOrAbove: boolean;
+}
+
+export const LEVELS: readonly Level[] = [
+  { key: "BELOW", label: "Below", ordinal: 1, isExceedingOrAbove: false },
+  { key: "DEVELOPING", label: "Developing", ordinal: 2, isExceedingOrAbove: false },
+  { key: "STRONG", label: "Strong", ordinal: 3, isExceedingOrAbove: false },
+  { key: "EXCEEDING", label: "Exceeding", ordinal: 4, isExceedingOrAbove: true },
+  { key: "EXCEPTIONAL", label: "Exceptional", ordinal: 5, isExceedingOrAbove: true },
+] as const;
+
+/** A rating as the rules engine sees it. Self-ratings are excluded upstream. */
+export interface CountedRating {
+  personId: string;
+  levelKey: LevelKey;
+}
+
+export interface OrgNode {
+  id: string;
+  name: string;
+  kind: "COMPANY" | "DEPARTMENT" | "TEAM";
+  parentId: string | null;
+}
+
+export interface LevelCount {
+  level: Level;
+  count: number;
+  share: number;
+}
+
+export interface Distribution {
+  nodeId: string;
+  headcount: number;
+  counts: LevelCount[];
+  exceedingPlusCount: number;
+  exceedingPlusShare: number;
+}
+
+export interface FlagResult {
+  nodeId: string;
+  flagged: boolean;
+  ruleKey: "EXCEEDING_PLUS_OVER_THRESHOLD";
+  computedValue: number;
+  thresholdValue: number;
+  headcount: number;
+}
+
+/**
+ * Suppressed groups expose no numbers at all. `reason` explains which rule hid
+ * them so the UI can say why rather than silently rendering nothing.
+ */
+export type SuppressionReason = "BELOW_MIN_SIZE" | "SIBLING_RESIDUAL";
+
+export interface VisibleDistribution {
+  suppressed: false;
+  distribution: Distribution;
+}
+
+export interface SuppressedDistribution {
+  suppressed: true;
+  nodeId: string;
+  reason: SuppressionReason;
+  minGroupSize: number;
+}
+
+export type MaybeSuppressed = VisibleDistribution | SuppressedDistribution;
+
+const levelByKey = new Map(LEVELS.map((l) => [l.key, l]));
+
+export function getLevel(key: LevelKey): Level {
+  const level = levelByKey.get(key);
+  if (!level) throw new Error(`Unknown rating level: ${key}`);
+  return level;
+}
+
+/**
+ * Count ratings by level. Returns every level, including zeroes, so a chart
+ * never silently drops an empty band.
+ */
+export function computeDistribution(nodeId: string, ratings: readonly CountedRating[]): Distribution {
+  const headcount = ratings.length;
+  const tally = new Map<LevelKey, number>(LEVELS.map((l) => [l.key, 0]));
+
+  for (const r of ratings) {
+    getLevel(r.levelKey); // throws on an unknown level rather than miscounting
+    tally.set(r.levelKey, (tally.get(r.levelKey) ?? 0) + 1);
+  }
+
+  const counts: LevelCount[] = LEVELS.map((level) => {
+    const count = tally.get(level.key) ?? 0;
+    return { level, count, share: headcount === 0 ? 0 : count / headcount };
+  });
+
+  const exceedingPlusCount = counts
+    .filter((c) => c.level.isExceedingOrAbove)
+    .reduce((sum, c) => sum + c.count, 0);
+
+  return {
+    nodeId,
+    headcount,
+    counts,
+    exceedingPlusCount,
+    exceedingPlusShare: headcount === 0 ? 0 : exceedingPlusCount / headcount,
+  };
+}
+
+/**
+ * More than 40% rated Exceeding or above flags the group. Strictly greater —
+ * exactly 40% is within guidance, not over it.
+ */
+export function evaluateFlag(
+  distribution: Distribution,
+  threshold: number = EXCEEDING_PLUS_THRESHOLD,
+): FlagResult {
+  return {
+    nodeId: distribution.nodeId,
+    flagged: distribution.headcount > 0 && distribution.exceedingPlusShare > threshold,
+    ruleKey: "EXCEEDING_PLUS_OVER_THRESHOLD",
+    computedValue: distribution.exceedingPlusShare,
+    thresholdValue: threshold,
+    headcount: distribution.headcount,
+  };
+}
+
+/** Every descendant of a node, excluding the node itself. */
+export function descendantsOf(nodeId: string, nodes: readonly OrgNode[]): OrgNode[] {
+  const childrenByParent = new Map<string, OrgNode[]>();
+  for (const n of nodes) {
+    if (n.parentId === null) continue;
+    const list = childrenByParent.get(n.parentId) ?? [];
+    list.push(n);
+    childrenByParent.set(n.parentId, list);
+  }
+
+  const out: OrgNode[] = [];
+  const seen = new Set<string>([nodeId]);
+  const queue = [...(childrenByParent.get(nodeId) ?? [])];
+
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    if (seen.has(next.id)) continue; // defensive: a cycle must not hang the walk
+    seen.add(next.id);
+    out.push(next);
+    queue.push(...(childrenByParent.get(next.id) ?? []));
+  }
+
+  return out;
+}
+
+/**
+ * Roll a node up over itself plus all descendants. One implementation, so a
+ * department total can never disagree with the teams beneath it.
+ */
+export function rollUp(
+  nodeId: string,
+  nodes: readonly OrgNode[],
+  ratingsByNode: ReadonlyMap<string, readonly CountedRating[]>,
+): Distribution {
+  const scope = [nodeId, ...descendantsOf(nodeId, nodes).map((n) => n.id)];
+  const combined: CountedRating[] = [];
+  for (const id of scope) combined.push(...(ratingsByNode.get(id) ?? []));
+  return computeDistribution(nodeId, combined);
+}
+
+/**
+ * Small-group suppression.
+ *
+ * Hiding a group under five is not enough on its own: if a parent total is
+ * visible and every sibling but one is visible, the hidden group is recoverable
+ * by subtraction. So when suppressing leaves exactly one visible sibling, the
+ * next-smallest sibling is suppressed too.
+ */
+export function applySuppression(
+  siblings: readonly Distribution[],
+  minGroupSize: number = MIN_GROUP_SIZE,
+): MaybeSuppressed[] {
+  const suppressed = new Map<string, SuppressionReason>();
+
+  for (const d of siblings) {
+    if (d.headcount < minGroupSize) suppressed.set(d.nodeId, "BELOW_MIN_SIZE");
+  }
+
+  // If exactly one sibling remains visible, it can be derived from the parent
+  // total minus the others, so suppress the next smallest as well.
+  if (suppressed.size > 0) {
+    let remaining = siblings.filter((d) => !suppressed.has(d.nodeId));
+    while (remaining.length === 1 && siblings.length > 1) {
+      suppressed.set(remaining[0].nodeId, "SIBLING_RESIDUAL");
+      remaining = siblings.filter((d) => !suppressed.has(d.nodeId));
+    }
+  }
+
+  return siblings.map((d) => {
+    const reason = suppressed.get(d.nodeId);
+    return reason
+      ? { suppressed: true as const, nodeId: d.nodeId, reason, minGroupSize }
+      : { suppressed: false as const, distribution: d };
+  });
+}
