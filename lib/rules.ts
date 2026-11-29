@@ -7,6 +7,7 @@
  */
 
 export const EXCEEDING_PLUS_THRESHOLD = 0.4;
+export const BELOW_THRESHOLD = 0.6;
 export const MIN_GROUP_SIZE = 5;
 
 export type LevelKey = "BELOW" | "DEVELOPING" | "STRONG" | "EXCEEDING" | "EXCEPTIONAL";
@@ -53,14 +54,60 @@ export interface Distribution {
   exceedingPlusShare: number;
 }
 
+export type RuleKey = "EXCEEDING_PLUS_OVER_THRESHOLD" | "BELOW_OVER_THRESHOLD";
+
 export interface FlagResult {
   nodeId: string;
   flagged: boolean;
-  ruleKey: "EXCEEDING_PLUS_OVER_THRESHOLD";
+  /** The rule that fired, or the Exceeding+ rule when nothing did. */
+  ruleKey: RuleKey;
   computedValue: number;
   thresholdValue: number;
   headcount: number;
+  /** Every rule that fired. More than one can apply to the same group. */
+  triggered: TriggeredRule[];
 }
+
+export interface TriggeredRule {
+  ruleKey: RuleKey;
+  /** Plain English, for a leader rather than an engineer. */
+  label: string;
+  computedValue: number;
+  thresholdValue: number;
+  /** How many people the rule counted. */
+  count: number;
+}
+
+/**
+ * The rules are a list, not a pair of hardcoded branches: a threshold that
+ * moves, or a sixth rule, is a change to this array rather than to the engine.
+ *
+ * Both current rules say the same thing in opposite directions — a group whose
+ * ratings cluster hard at one end is worth a conversation. Neither says any
+ * individual rating is wrong.
+ */
+export interface FlagRule {
+  key: RuleKey;
+  label: string;
+  threshold: number;
+  /** Levels this rule counts. */
+  counts: (level: Level) => boolean;
+}
+
+export const FLAG_RULES: readonly FlagRule[] = [
+  {
+    key: "EXCEEDING_PLUS_OVER_THRESHOLD",
+    label: "Exceeding or above",
+    threshold: EXCEEDING_PLUS_THRESHOLD,
+    counts: (l) => l.isExceedingOrAbove,
+  },
+  {
+    key: "BELOW_OVER_THRESHOLD",
+    label: "Below",
+    threshold: BELOW_THRESHOLD,
+    counts: (l) => l.key === "BELOW",
+  },
+] as const;
 
 /**
  * Suppressed groups expose no numbers at all. `reason` explains which rule hid
@@ -128,20 +175,44 @@ export function computeDistribution(nodeId: string, ratings: readonly CountedRat
 }
 
 /**
- * More than 40% rated Exceeding or above flags the group. Strictly greater —
- * exactly 40% is within guidance, not over it.
+ * Evaluate every rule against a group. A group can trigger more than one, and
+ * the result carries all of them so the UI can say which fired rather than
+ * just that something did.
  */
 export function evaluateFlag(
   distribution: Distribution,
-  threshold: number = EXCEEDING_PLUS_THRESHOLD,
+  rules: readonly FlagRule[] = FLAG_RULES,
 ): FlagResult {
+  const triggered: TriggeredRule[] = [];
+
+  if (distribution.headcount > 0) {
+    for (const rule of rules) {
+      const count = distribution.counts
+        .filter((c) => rule.counts(c.level))
+        .reduce((sum, c) => sum + c.count, 0);
+      const share = count / distribution.headcount;
+      // Strictly greater: a group sitting exactly on the guide is within it.
+      if (share > rule.threshold) {
+        triggered.push({
+          ruleKey: rule.key,
+          label: rule.label,
+          computedValue: share,
+          thresholdValue: rule.threshold,
+          count,
+        });
+      }
+    }
+  }
+
+  const first = triggered[0];
   return {
     nodeId: distribution.nodeId,
-    flagged: distribution.headcount > 0 && distribution.exceedingPlusShare > threshold,
-    ruleKey: "EXCEEDING_PLUS_OVER_THRESHOLD",
-    computedValue: distribution.exceedingPlusShare,
-    thresholdValue: threshold,
+    flagged: triggered.length > 0,
+    ruleKey: first?.ruleKey ?? "EXCEEDING_PLUS_OVER_THRESHOLD",
+    computedValue: first?.computedValue ?? distribution.exceedingPlusShare,
+    thresholdValue: first?.thresholdValue ?? EXCEEDING_PLUS_THRESHOLD,
     headcount: distribution.headcount,
+    triggered,
   };
 }
 

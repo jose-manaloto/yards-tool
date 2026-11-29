@@ -38,6 +38,45 @@ test("the brief's Product team: 8 people, 50% Exceeding+, flagged", () => {
   assert.equal(evaluateFlag(d).flagged, true);
 });
 
+test("more than 60% rated Below flags the group", () => {
+  const d = computeDistribution("t", ratings({ BELOW: 4, DEVELOPING: 1, STRONG: 1 }));
+  const f = evaluateFlag(d);
+  assert.equal(f.flagged, true);
+  assert.equal(f.triggered.length, 1);
+  assert.equal(f.triggered[0].ruleKey, "BELOW_OVER_THRESHOLD");
+  assert.equal(f.triggered[0].count, 4);
+});
+
+test("exactly 60% Below is within guidance, like the upper rule", () => {
+  const d = computeDistribution("t", ratings({ BELOW: 6, STRONG: 4 }));
+  assert.equal(evaluateFlag(d).flagged, false);
+});
+
+test("Developing does not count toward the Below rule", () => {
+  // A team of new starters rated Developing is not the same as a team
+  // rated Below, so only the lowest level counts.
+  const d = computeDistribution("t", ratings({ DEVELOPING: 7, STRONG: 3 }));
+  assert.equal(evaluateFlag(d).flagged, false);
+});
+
+test("the two rules cannot both fire: over 40% and over 60% exceeds the group", () => {
+  // Exceeding+ needs more than 40% and Below more than 60%, which together
+  // need more than 100% of the group. Worth pinning: a future third rule
+  // could overlap, and the engine already returns a list rather than one.
+  const polarised = computeDistribution("t", ratings({ EXCEPTIONAL: 7, BELOW: 11 }));
+  const f = evaluateFlag(polarised);
+  assert.equal(f.triggered.length, 1, "18 people: 39% Exceeding+, 61% Below");
+  assert.equal(f.triggered[0].ruleKey, "BELOW_OVER_THRESHOLD");
+});
+
+test("a rule firing reports the count and share it was computed from", () => {
+  const d = computeDistribution("t", ratings({ EXCEPTIONAL: 1, EXCEEDING: 3, STRONG: 4 }));
+  const t = evaluateFlag(d).triggered[0];
+  assert.equal(t.count, 4);
+  assert.equal(t.computedValue, 0.5);
+  assert.equal(t.thresholdValue, 0.4);
+});
+
 test("exactly 40% is within guidance, not over it", () => {
   const d = computeDistribution("t", ratings({ EXCEEDING: 4, STRONG: 6 }));
   assert.equal(d.exceedingPlusShare, 0.4);

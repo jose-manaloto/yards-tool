@@ -85,7 +85,13 @@ test("acting as a department leader returns every team", async () => {
     arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
   });
   const data = result.structuredContent as any;
-  assert.equal(data.teams.length, 4);
+  // Derived, not hardcoded: the seed gains teams as rules get demonstrated.
+  const { rows: teamRows } = await pool.query(
+    `select count(*)::int n from "Team" t
+     join "Team" p on p.id = t."parentTeamId"
+     where p.name = 'Product department'`,
+  );
+  assert.equal(data.teams.length, teamRows[0].n);
   const product = data.teams.find((t: any) => t.name === "Product");
 
   // Derived from the database rather than hardcoded: ratings change during a

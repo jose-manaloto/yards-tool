@@ -19,7 +19,7 @@ export function Topbar({
           <Logo />
           <span className="who">
             {name}
-            {teamName ? ` · ${teamName}` : ""} · {role === "PEOPLE_ADMIN" ? "People and Culture" : "Member"}
+            {teamName ? ` · ${teamName}` : ""} · {role === "PEOPLE_ADMIN" ? "People Ecosystem" : "Member"}
           </span>
         </Link>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

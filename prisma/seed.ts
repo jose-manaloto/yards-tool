@@ -5,7 +5,12 @@
  *     Product team    8 people   50% Exceeding+   FLAGGED (guide is 40%)
  *     Platform team   7 people   29%
  *     Design team     6 people   33%
+ *     Growth team     6 people   67% Below        FLAGGED (guide is 60%)
  *     Research team   3 people   suppressed (under 5)
+ *
+ * Growth is not in the brief. It demonstrates the second rule, which catches
+ * a group clustered at the bottom the way the first catches one clustered at
+ * the top.
  *
  * Also seeds a self-rating for some people and a superseded manager rating,
  * so the exclusion and history rules are exercised by real rows.
@@ -76,6 +81,16 @@ const TEAMS: TeamSpec[] = [
     leadLast: "Raman",
     // 2 of 6 = 33%
     members: ["EXCEPTIONAL", "EXCEEDING", "STRONG", "STRONG", "STRONG", "DEVELOPING"],
+  },
+  {
+    key: "growth",
+    name: "Growth",
+    leadFirst: "Arlo",
+    leadLast: "Venn",
+    // 4 of 6 = 67% rated Below, over the 60% guide -> flagged at the low end.
+    // A team that has had a hard quarter, or a manager rating harshly: the
+    // rule does not say which, only that it is worth a conversation.
+    members: ["BELOW", "BELOW", "BELOW", "BELOW", "DEVELOPING", "STRONG"],
   },
   {
     key: "research",

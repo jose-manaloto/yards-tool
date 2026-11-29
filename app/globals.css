@@ -1048,3 +1048,94 @@ button.viewer-btn:hover {
   font-size: 13px;
   margin-top: 4px;
 }
+
+/* ---------- assistant ---------- */
+
+.assistant {
+  background: var(--band);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px 22px;
+  display: grid;
+  gap: 14px;
+}
+
+.assistant-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.assistant-body {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  max-width: 68ch;
+}
+
+.assistant-questions {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+}
+
+.assistant-questions li::marker {
+  color: var(--fill);
+}
+
+.assistant-reply {
+  background: var(--surface);
+  border: 1px solid var(--line-faint);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  max-width: 68ch;
+}
+
+/* A refusal is marked, not hidden: the boundary is the point. */
+.assistant-reply.is-refusal {
+  border-left: 3px solid var(--fill);
+}
+
+.assistant-reply .asked {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 14px;
+}
+
+.assistant-ask {
+  display: flex;
+  gap: 8px;
+  max-width: 68ch;
+}
+
+.assistant-ask input {
+  flex: 1;
+}
+
+.assistant-suggested {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button.suggest-btn {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+button.suggest-btn:hover {
+  background: var(--surface);
+  color: var(--ink);
+  border-style: solid;
+}

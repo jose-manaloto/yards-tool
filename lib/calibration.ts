@@ -433,6 +433,80 @@ export async function changeRating({
   return { from: current.level.key, to: toLevel.key, teamId: current.teamIdAtRating };
 }
 
+/**
+ * Build the assistant's view of a team. Goes through the same entitlement
+ * checks as everything else, so the assistant can only summarise what the
+ * person asking is allowed to see.
+ */
+export async function loadAssistantBrief(viewer: Viewer, cycleName: string, teamId: string) {
+  const cycle = await prisma.calibrationCycle.findUniqueOrThrow({ where: { name: cycleName } });
+  const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
+  const { graph, nodes, names } = await loadGraph();
+
+  if (!canViewTeamAggregate(viewer, teamId, graph)) {
+    throw new AccessDeniedError("You do not have access to this team.");
+  }
+
+  const rows = await prisma.rating.findMany({
+    where: { cycleId: cycle.id, isActive: true, isSelf: false },
+    select: {
+      personId: true,
+      teamIdAtRating: true,
+      evidence: true,
+      modifiesRatingId: true,
+      level: { select: { key: true } },
+    },
+  });
+
+  const byNode = new Map<string, CountedRating[]>();
+  for (const r of rows) {
+    const list = byNode.get(r.teamIdAtRating) ?? [];
+    list.push({ personId: r.personId, levelKey: r.level.key as LevelKey });
+    byNode.set(r.teamIdAtRating, list);
+  }
+
+  const distribution = rollUp(teamId, nodes, byNode);
+  if (distribution.headcount < MIN_GROUP_SIZE) {
+    throw new AccessDeniedError(
+      "This group is too small to summarise without saying too much about the people in it.",
+    );
+  }
+
+  const teamRows = rows.filter((r) => r.teamIdAtRating === teamId);
+  const THIN = 40;
+
+  // The parent comparison is withheld unless the viewer may see the parent,
+  // so the assistant cannot leak a roll-up the UI would have hidden.
+  const parentId = team.parentTeamId;
+  const parentVisible = parentId !== null && canViewTeamAggregate(viewer, parentId, graph);
+  const parentDistribution = parentVisible ? rollUp(parentId, nodes, byNode) : null;
+
+  return {
+    cycle,
+    team,
+    distribution,
+    flag: evaluateFlag(distribution),
+    parentName: parentVisible ? (names.get(parentId) ?? null) : null,
+    parentComparison:
+      parentDistribution && parentDistribution.headcount >= MIN_GROUP_SIZE
+        ? {
+            exceedingPlusShare: parentDistribution.exceedingPlusShare,
+            belowShare:
+              parentDistribution.counts.find((c) => c.level.key === "BELOW")?.share ?? 0,
+          }
+        : null,
+    evidence: {
+      personCount: teamRows.length,
+      thinCount: teamRows.filter((r) => {
+        const len = r.evidence?.trim().length ?? 0;
+        return len > 0 && len < THIN;
+      }).length,
+      missingCount: teamRows.filter((r) => (r.evidence?.trim().length ?? 0) === 0).length,
+    },
+    recentChanges: teamRows.filter((r) => r.modifiesRatingId !== null).length,
+  };
+}
+
 /** The history chain for one person, oldest first. */
 export async function loadRatingHistory(viewer: Viewer, cycleName: string, personId: string) {
   const cycle = await prisma.calibrationCycle.findUniqueOrThrow({ where: { name: cycleName } });

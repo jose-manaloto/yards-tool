@@ -47,7 +47,11 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
             {team.name}
           </Link>
           {flagged ? (
-            <span className="chip">Flagged</span>
+            <span className="chip">
+              {team.flag?.triggered[0]?.ruleKey === "BELOW_OVER_THRESHOLD"
+                ? "Flagged · low"
+                : "Flagged · high"}
+            </span>
           ) : (
             <span className="chip quiet">Within guide</span>
           )}
@@ -74,13 +78,14 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
       </summary>
 
       <div className="detail">
-        {flagged && (
-          <p className="note">
-            {pct(d.exceedingPlusShare)} rated Exceeding or above, against a{" "}
-            {pct(EXCEEDING_PLUS_THRESHOLD)} guide. That is a prompt to talk, not a quota — the
-            numbers do not say any individual rating is wrong.
-          </p>
-        )}
+        {flagged &&
+          team.flag?.triggered.map((t) => (
+            <p className="note" key={t.ruleKey}>
+              {pct(t.computedValue)} rated {t.label}, against a {pct(t.thresholdValue)} guide. That
+              is a prompt to talk, not a quota — the numbers do not say any individual rating is
+              wrong.
+            </p>
+          ))}
 
         <div className="bars">
           {d.counts

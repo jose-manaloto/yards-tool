@@ -21,11 +21,14 @@ export function CalibrationView({
   view,
   navRoot,
   people,
+  assistant,
 }: {
   view: View;
   navRoot: View;
   /** Rendered when the viewer may act on individuals in this team. */
   people?: React.ReactNode;
+  /** The assistant's brief. Absent for groups too small to summarise. */
+  assistant?: React.ReactNode;
 }) {
   const flaggedCount = countFlagged(view.children);
   const thresholdPct = pct(EXCEEDING_PLUS_THRESHOLD);
@@ -166,6 +169,8 @@ export function CalibrationView({
               </section>
             )
           )}
+
+          {assistant}
 
           {people}
 

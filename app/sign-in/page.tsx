@@ -36,7 +36,7 @@ const CHOICES = [
     key: "people-admin",
     find: { firstName: "Nadia" },
     role: "PEOPLE_ADMIN" as const,
-    label: "People and Culture",
+    label: "People Ecosystem",
     blurb:
       "Sees everyone, everywhere. Leads no team — this is the one access that is granted rather than derived from the org tree.",
   },
