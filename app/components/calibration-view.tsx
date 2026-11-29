@@ -17,7 +17,16 @@ function countFlagged(teams: View["children"]): number {
   );
 }
 
-export function CalibrationView({ view, navRoot }: { view: View; navRoot: View }) {
+export function CalibrationView({
+  view,
+  navRoot,
+  people,
+}: {
+  view: View;
+  navRoot: View;
+  /** Rendered when the viewer may act on individuals in this team. */
+  people?: React.ReactNode;
+}) {
   const flaggedCount = countFlagged(view.children);
   const thresholdPct = pct(EXCEEDING_PLUS_THRESHOLD);
   const kindLabel =
@@ -97,12 +106,24 @@ export function CalibrationView({ view, navRoot }: { view: View; navRoot: View }
                 <b>{pct(view.root.distribution.exceedingPlusShare)}</b>
                 <span>Exceeding or above</span>
               </div>
-              <div className="stat">
-                <b>{flaggedCount}</b>
-                <span>
-                  {flaggedCount === 1 ? "group" : "groups"} flagged for discussion
-                </span>
-              </div>
+              {/* On a leaf team there are no child groups to count, so the
+                  tile reports this team's own status rather than a zero that
+                  contradicts the headline. */}
+              {view.children.length === 0 ? (
+                <div className="stat">
+                  <b>{view.root.flag?.flagged ? "Yes" : "No"}</b>
+                  <span>
+                    {view.root.flag?.flagged
+                      ? "flagged for discussion"
+                      : "not flagged — within guide"}
+                  </span>
+                </div>
+              ) : (
+                <div className="stat">
+                  <b>{flaggedCount}</b>
+                  <span>{flaggedCount === 1 ? "group" : "groups"} flagged for discussion</span>
+                </div>
+              )}
             </section>
           )}
 
@@ -145,6 +166,8 @@ export function CalibrationView({ view, navRoot }: { view: View; navRoot: View }
               </section>
             )
           )}
+
+          {people}
 
           <p className="note">
             Groups under 5 stay hidden, and a second group is hidden where one visible team would

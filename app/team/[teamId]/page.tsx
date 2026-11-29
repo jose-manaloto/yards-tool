@@ -1,9 +1,15 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { AccessDeniedError, loadDepartmentView, loadTeamTreeView } from "@/lib/calibration";
+import {
+  AccessDeniedError,
+  loadDepartmentView,
+  loadTeamForChange,
+  loadTeamTreeView,
+} from "@/lib/calibration";
 import { getViewer } from "@/lib/session";
 import { prisma } from "@/lib/db";
 import { CalibrationView } from "../../components/calibration-view";
+import { PeopleSection } from "../../components/people-section";
 import { Topbar } from "../../components/topbar";
 
 export const instant = false;
@@ -25,6 +31,7 @@ export default async function TeamPage({ params }: PageProps<"/team/[teamId]">) 
 
   let view: Awaited<ReturnType<typeof loadTeamTreeView>> | null = null;
   let navRoot: Awaited<ReturnType<typeof loadDepartmentView>> | null = null;
+  let teamForChange: Awaited<ReturnType<typeof loadTeamForChange>> | null = null;
   let denied: string | null = null;
 
   try {
@@ -34,6 +41,12 @@ export default async function TeamPage({ params }: PageProps<"/team/[teamId]">) 
       loadTeamTreeView(viewer, CYCLE, teamId),
       loadDepartmentView(viewer, CYCLE, ROOT_DEPARTMENT),
     ]);
+
+    // People are listed on a team, not on a department: a department's own
+    // page is about how its teams compare, not about individuals.
+    if (view.root.kind === "TEAM") {
+      teamForChange = await loadTeamForChange(viewer, CYCLE, teamId);
+    }
   } catch (err) {
     if (err instanceof AccessDeniedError) denied = err.message;
     else throw err;
@@ -60,7 +73,11 @@ export default async function TeamPage({ params }: PageProps<"/team/[teamId]">) 
           </section>
         </main>
       ) : (
-        <CalibrationView view={view} navRoot={navRoot} />
+        <CalibrationView
+          view={view}
+          navRoot={navRoot}
+          people={teamForChange ? <PeopleSection data={teamForChange} /> : null}
+        />
       )}
     </>
   );

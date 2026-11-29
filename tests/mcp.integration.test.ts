@@ -87,8 +87,23 @@ test("acting as a department leader returns every team", async () => {
   const data = result.structuredContent as any;
   assert.equal(data.teams.length, 4);
   const product = data.teams.find((t: any) => t.name === "Product");
-  assert.equal(product.flagged, true);
-  assert.equal(product.exceedingPlusShare, 0.5);
+
+  // Derived from the database rather than hardcoded: ratings change during a
+  // demo, and a literal here would fail for reasons that are not bugs.
+  const { rows } = await pool.query(
+    `select
+       count(*) filter (where l."isExceedingOrAbove")::int as above,
+       count(*)::int as total
+     from "Rating" r
+     join "RatingLevel" l on l.id = r."levelId"
+     join "Team" t on t.id = r."teamIdAtRating"
+     where t.name = 'Product' and r."isActive" and not r."isSelf"`,
+  );
+  const expected = rows[0].above / rows[0].total;
+
+  assert.equal(product.exceedingPlusShare, expected);
+  assert.equal(product.flagged, expected > 0.4);
+  assert.equal(product.headcount, rows[0].total);
   await client.close();
 });
 

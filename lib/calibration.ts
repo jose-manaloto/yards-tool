@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import {
   buildOrgGraph,
+  canChangePersonRating,
   canViewPersonRating,
   canViewTeamAggregate,
   type OrgGraph,
@@ -269,11 +270,157 @@ export async function loadTeamRatings(viewer: Viewer, cycleName: string, teamId:
       person: { select: { id: true, firstName: true, lastName: true, preferredName: true } },
       proposedBy: { select: { firstName: true, lastName: true } },
     },
-    orderBy: { level: { ordinal: "desc" } },
+    orderBy: [{ level: { ordinal: "desc" } }, { person: { firstName: "asc" } }],
   });
 
   const allowed = rows.filter((r) => canViewPersonRating(viewer, r.personId, graph));
   return { ratings: allowed, withheldCount: rows.length - allowed.length };
+}
+
+/**
+ * Everything the inline change UI needs for one team: current ratings, the
+ * superseded history behind each, and whether the viewer may change them.
+ *
+ * Self-assessments are deliberately absent. They are context for the person's
+ * own conversation with their manager, not material for a calibration session.
+ */
+export async function loadTeamForChange(viewer: Viewer, cycleName: string, teamId: string) {
+  const cycle = await prisma.calibrationCycle.findUniqueOrThrow({ where: { name: cycleName } });
+  const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
+  const { graph } = await loadGraph();
+
+  if (!canViewTeamAggregate(viewer, teamId, graph)) {
+    throw new AccessDeniedError("You do not have access to this team.");
+  }
+
+  const [all, levels] = await Promise.all([
+    prisma.rating.findMany({
+      where: { cycleId: cycle.id, teamIdAtRating: teamId, isSelf: false },
+      include: {
+        level: true,
+        person: { select: { id: true, firstName: true, lastName: true, preferredName: true } },
+        proposedBy: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.ratingLevel.findMany({ orderBy: { ordinal: "asc" } }),
+  ]);
+
+  const visible = all.filter((r) => canViewPersonRating(viewer, r.personId, graph));
+  const byPerson = new Map<string, typeof visible>();
+  for (const r of visible) {
+    byPerson.set(r.personId, [...(byPerson.get(r.personId) ?? []), r]);
+  }
+
+  const people = [...byPerson.entries()]
+    .map(([personId, chain]) => {
+      const current = chain.find((r) => r.isActive) ?? chain[chain.length - 1];
+      return {
+        personId,
+        name:
+          `${current.person.preferredName ?? current.person.firstName} ${current.person.lastName ?? ""}`.trim(),
+        current,
+        /** Superseded rows, oldest first. Empty when nothing has changed. */
+        history: chain.filter((r) => !r.isActive),
+        canChange: canChangePersonRating(viewer, personId, graph),
+      };
+    })
+    .sort((a, b) => b.current.level.ordinal - a.current.level.ordinal || a.name.localeCompare(b.name));
+
+  const withheldCount =
+    new Set(all.map((r) => r.personId)).size - new Set(visible.map((r) => r.personId)).size;
+
+  return {
+    cycle,
+    team,
+    people,
+    levels,
+    withheldCount,
+    isOpen: cycle.status !== "CLOSED",
+  };
+}
+
+export class RatingChangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RatingChangeError";
+  }
+}
+
+/**
+ * Supersede a rating.
+ *
+ * One operation for every kind of change: a manager adjusting their own
+ * proposal, a session moving someone up or down, or a revert back to an
+ * earlier level. Append-only — the previous row is deactivated, never edited,
+ * so the chain is the complete history.
+ *
+ * The database enforces that a superseding row carries a non-empty reason and
+ * that only one manager rating per person per cycle is active, so a bug here
+ * fails loudly rather than silently miscounting.
+ */
+export async function changeRating({
+  viewer,
+  ratingId,
+  toLevelId,
+  reason,
+}: {
+  viewer: Viewer;
+  ratingId: string;
+  toLevelId: string;
+  reason: string;
+}) {
+  const trimmed = reason.trim();
+  if (trimmed.length < 10) {
+    throw new RatingChangeError(
+      "A written reason is required, and it needs to say enough to be useful later.",
+    );
+  }
+
+  const current = await prisma.rating.findUniqueOrThrow({
+    where: { id: ratingId },
+    include: { cycle: true, level: true },
+  });
+
+  if (!current.isActive) {
+    throw new RatingChangeError("That rating has already been superseded. Reload and try again.");
+  }
+  if (current.isSelf) {
+    throw new RatingChangeError("A self-assessment cannot be changed by someone else.");
+  }
+  if (current.cycle.status === "CLOSED") {
+    throw new RatingChangeError("This cycle is closed.");
+  }
+
+  const { graph } = await loadGraph();
+  if (!canChangePersonRating(viewer, current.personId, graph)) {
+    throw new AccessDeniedError("You do not have access to change this rating.");
+  }
+
+  const toLevel = await prisma.ratingLevel.findUniqueOrThrow({ where: { id: toLevelId } });
+  if (toLevel.id === current.levelId) {
+    throw new RatingChangeError("That is already the current rating.");
+  }
+
+  // Both statements in one transaction: the partial unique index means a
+  // concurrent change fails here rather than leaving two active ratings.
+  await prisma.$transaction([
+    prisma.rating.update({ where: { id: current.id }, data: { isActive: false } }),
+    prisma.rating.create({
+      data: {
+        cycleId: current.cycleId,
+        personId: current.personId,
+        teamIdAtRating: current.teamIdAtRating,
+        levelId: toLevel.id,
+        evidence: current.evidence,
+        modifiesRatingId: current.id,
+        reason: trimmed,
+        proposedByPersonId: viewer.personId,
+      },
+    }),
+  ]);
+
+  return { from: current.level.key, to: toLevel.key, teamId: current.teamIdAtRating };
 }
 
 /** The history chain for one person, oldest first. */

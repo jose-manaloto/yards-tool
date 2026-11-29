@@ -135,6 +135,34 @@ test("superseding in one transaction succeeds and leaves exactly one active rati
   assert.equal(active[0].c, 1);
 });
 
+test("the chain replays to the active rating", async () => {
+  // The invariant behind "nobody's rating is ever miscounted": walking the
+  // chain from its head must land on exactly the row marked active.
+  const { rows } = await pool.query(
+    `select id, "modifiesRatingId", "isActive", "levelId"
+     from "Rating" where "personId" = $1 and not "isSelf"`,
+    [personId],
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const supersededBy = new Map(
+    rows.filter((r) => r.modifiesRatingId).map((r) => [r.modifiesRatingId, r.id]),
+  );
+
+  const heads = rows.filter((r) => !r.modifiesRatingId);
+  assert.equal(heads.length, 1, "exactly one chain head");
+
+  let cursor = heads[0].id;
+  const seen = new Set([cursor]);
+  while (supersededBy.has(cursor)) {
+    cursor = supersededBy.get(cursor)!;
+    assert.equal(seen.has(cursor), false, "chain must not loop");
+    seen.add(cursor);
+  }
+
+  assert.equal(seen.size, rows.length, "every row is on the chain");
+  assert.equal(byId.get(cursor)!.isActive, true, "the chain tail is the active rating");
+});
+
 test("a rating cannot supersede itself", async () => {
   await assert.rejects(
     () =>
