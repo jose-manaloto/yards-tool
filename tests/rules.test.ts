@@ -135,6 +135,16 @@ test("nothing is suppressed when every group is large enough", () => {
   assert.equal(result.some((r) => r.suppressed), false);
 });
 
+test("two small siblings stay suppressed and are not merged", () => {
+  // Both under 5. Neither may be shown, and suppressing one must not cascade
+  // into revealing the other.
+  const result = applySuppression([
+    computeDistribution("a", ratings({ STRONG: 3 }, "a")),
+    computeDistribution("b", ratings({ STRONG: 2 }, "b")),
+  ]);
+  assert.equal(result.every((r) => r.suppressed), true);
+});
+
 test("an only child below the minimum is suppressed without cascading", () => {
   const result = applySuppression([computeDistribution("only", ratings({ STRONG: 2 }, "o"))]);
   assert.equal(result.length, 1);

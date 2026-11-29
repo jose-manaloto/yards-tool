@@ -43,6 +43,7 @@
     "dotenv-cli": "^11.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "playwright": "^1.65.1",
     "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5"

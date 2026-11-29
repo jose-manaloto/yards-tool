@@ -2,7 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Viewer } from "../authz";
-import { AccessDeniedError, loadDepartmentView, loadRatingHistory, loadTeamRatings } from "../calibration";
+import {
+  AccessDeniedError,
+  loadDepartmentView,
+  loadRatingHistory,
+  loadTeamRatings,
+  type TeamNodeView,
+} from "../calibration";
 
 /**
  * MCP tools for an agent preparing a calibration session.
@@ -41,6 +47,27 @@ const cycleName = z
   .min(1)
   .max(64)
   .describe("Calibration cycle name, for example 'Q4 FY26'.");
+
+/** Recursive, so squads beneath a team are reported at whatever depth they sit. */
+function serialiseTeam(t: TeamNodeView): Record<string, unknown> {
+  if (t.view.suppressed) {
+    return { name: t.name, suppressed: true, reason: t.view.reason };
+  }
+  return {
+    name: t.name,
+    teamId: t.id,
+    suppressed: false,
+    headcount: t.view.distribution.headcount,
+    exceedingPlusShare: t.view.distribution.exceedingPlusShare,
+    flagged: t.flag?.flagged ?? false,
+    levels: t.view.distribution.counts.map((c) => ({
+      level: c.level.label,
+      count: c.count,
+      share: c.share,
+    })),
+    subTeams: t.children.map(serialiseTeam),
+  };
+}
 
 export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
   const server = new McpServer(
@@ -82,29 +109,14 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
         const view = await loadDepartmentView(viewer, cycleName, departmentName);
         return {
           cycle: view.cycle.name,
-          department: view.department.name,
+          department: view.root.name,
           // Null when the caller leads a team but not the department: they get
           // their own team's numbers without the wider roll-up.
-          departmentHeadcount: view.departmentDistribution?.headcount ?? null,
-          departmentExceedingPlusShare: view.departmentDistribution?.exceedingPlusShare ?? null,
-          departmentFlagged: view.departmentFlag?.flagged ?? null,
-          threshold: view.departmentFlag?.thresholdValue ?? null,
-          teams: view.teams.map((t) =>
-            t.view.suppressed
-              ? { name: t.name, suppressed: true, reason: t.view.reason }
-              : {
-                  name: t.name,
-                  suppressed: false,
-                  headcount: t.view.distribution.headcount,
-                  exceedingPlusShare: t.view.distribution.exceedingPlusShare,
-                  flagged: t.flag?.flagged ?? false,
-                  levels: t.view.distribution.counts.map((c) => ({
-                    level: c.level.label,
-                    count: c.count,
-                    share: c.share,
-                  })),
-                },
-          ),
+          departmentHeadcount: view.root.distribution?.headcount ?? null,
+          departmentExceedingPlusShare: view.root.distribution?.exceedingPlusShare ?? null,
+          departmentFlagged: view.root.flag?.flagged ?? null,
+          threshold: view.root.flag?.thresholdValue ?? null,
+          teams: view.children.map(serialiseTeam),
         };
       }),
   );

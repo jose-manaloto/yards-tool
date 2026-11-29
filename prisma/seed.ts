@@ -34,6 +34,11 @@ type TeamSpec = {
   leadLast: string;
   /** Level keys for the members, in order. */
   members: string[];
+  /**
+   * Squads beneath this team. Exercises a fourth org level, so the roll-up and
+   * suppression rules are proven to work at a depth nobody hardcoded.
+   */
+  subTeams?: TeamSpec[];
 };
 
 const TEAMS: TeamSpec[] = [
@@ -61,8 +66,25 @@ const TEAMS: TeamSpec[] = [
     name: "Platform",
     leadFirst: "Tomas",
     leadLast: "Ngata",
-    // 2 of 7 = 29%
-    members: ["EXCEEDING", "EXCEEDING", "STRONG", "STRONG", "STRONG", "DEVELOPING", "DEVELOPING"],
+    // Platform has grown and split into squads. Its own direct members plus the
+    // squads beneath it roll up to 2 of 7 = 29%.
+    members: ["EXCEEDING", "STRONG"],
+    subTeams: [
+      {
+        key: "platform-infra",
+        name: "Infrastructure squad",
+        leadFirst: "Rina",
+        leadLast: "Kelleher",
+        members: ["EXCEEDING", "STRONG", "DEVELOPING"],
+      },
+      {
+        key: "platform-data",
+        name: "Data squad",
+        leadFirst: "Otis",
+        leadLast: "Brand",
+        members: ["STRONG", "DEVELOPING"],
+      },
+    ],
   },
   {
     key: "design",
@@ -148,9 +170,11 @@ async function main() {
   let nameSeq = 0;
   const nextEmployeeId = () => `E${String(employeeSeq++).padStart(4, "0")}`;
 
-  for (const spec of TEAMS) {
+  // Recursive, so the seed can describe an org of any depth without the loop
+  // caring how deep it goes — the same property the rules engine relies on.
+  async function createTeamTree(spec: TeamSpec, parentTeamId: string, managerId: string) {
     const team = await prisma.team.create({
-      data: { name: spec.name, kind: "TEAM", parentTeamId: department.id },
+      data: { name: spec.name, kind: "TEAM", parentTeamId },
     });
 
     const lead = await prisma.person.create({
@@ -160,7 +184,7 @@ async function main() {
         lastName: spec.leadLast,
         email: `${spec.leadFirst.toLowerCase()}.${spec.leadLast.toLowerCase()}@example.test`,
         teamId: team.id,
-        managerId: deptLead.id,
+        managerId,
         startDate: new Date("2024-03-01T00:00:00Z"),
       },
     });
@@ -211,6 +235,14 @@ async function main() {
         },
       });
     }
+
+    for (const child of spec.subTeams ?? []) {
+      await createTeamTree(child, team.id, lead.id);
+    }
+  }
+
+  for (const spec of TEAMS) {
+    await createTeamTree(spec, department.id, deptLead.id);
   }
 
   // One rating that has been through the session: Product, Strong -> Exceeding,

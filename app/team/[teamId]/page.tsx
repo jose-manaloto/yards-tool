@@ -1,0 +1,67 @@
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { AccessDeniedError, loadDepartmentView, loadTeamTreeView } from "@/lib/calibration";
+import { getViewer } from "@/lib/session";
+import { prisma } from "@/lib/db";
+import { CalibrationView } from "../../components/calibration-view";
+import { Topbar } from "../../components/topbar";
+
+export const instant = false;
+
+const CYCLE = "Q4 FY26";
+const ROOT_DEPARTMENT = "Product department";
+
+export default async function TeamPage({ params }: PageProps<"/team/[teamId]">) {
+  await connection();
+
+  const { teamId } = await params;
+  const viewer = await getViewer();
+  if (!viewer) redirect("/sign-in");
+
+  const me = await prisma.person.findUnique({
+    where: { id: viewer.personId },
+    select: { firstName: true, lastName: true, team: { select: { name: true } } },
+  });
+
+  let view: Awaited<ReturnType<typeof loadTeamTreeView>> | null = null;
+  let navRoot: Awaited<ReturnType<typeof loadDepartmentView>> | null = null;
+  let denied: string | null = null;
+
+  try {
+    // The sidebar always shows the whole department the viewer may see, so
+    // navigation does not collapse as you drill into a squad.
+    [view, navRoot] = await Promise.all([
+      loadTeamTreeView(viewer, CYCLE, teamId),
+      loadDepartmentView(viewer, CYCLE, ROOT_DEPARTMENT),
+    ]);
+  } catch (err) {
+    if (err instanceof AccessDeniedError) denied = err.message;
+    else throw err;
+  }
+
+  return (
+    <>
+      <Topbar
+        name={me ? `${me.firstName} ${me.lastName ?? ""}`.trim() : "unknown"}
+        teamName={me?.team.name}
+        role={viewer.role}
+      />
+
+      {denied || !view || !navRoot ? (
+        <main className="wrap page">
+          <section className="card">
+            <p className="kicker">No access</p>
+            <h1>Not available</h1>
+            <p>{denied ?? "Nothing to show."}</p>
+            <p className="note">
+              Access comes from the org tree: you can see a team if you lead it, or lead a team above
+              it.
+            </p>
+          </section>
+        </main>
+      ) : (
+        <CalibrationView view={view} navRoot={navRoot} />
+      )}
+    </>
+  );
+}

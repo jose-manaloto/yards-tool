@@ -47,26 +47,40 @@ async function loadGraph(): Promise<{ graph: OrgGraph; nodes: OrgNode[]; names: 
   };
 }
 
-export async function loadDepartmentView(
-  viewer: Viewer,
-  cycleName: string,
-  departmentName: string,
-) {
+export interface TeamNodeView {
+  id: string;
+  name: string;
+  kind: "COMPANY" | "DEPARTMENT" | "TEAM";
+  /** Distribution for this node and everything beneath it. */
+  view: MaybeSuppressed;
+  flag: ReturnType<typeof evaluateFlag> | null;
+  /** Direct members only, excluding sub-teams. Null when suppressed. */
+  ownHeadcount: number | null;
+  children: TeamNodeView[];
+}
+
+/**
+ * The calibration view for any node in the org tree: a department, a team with
+ * squads beneath it, or a leaf. The same function serves every level, because
+ * the tree makes them the same shape.
+ */
+export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTeamId: string) {
   const cycle = await prisma.calibrationCycle.findUniqueOrThrow({ where: { name: cycleName } });
-  const department = await prisma.team.findFirstOrThrow({
-    where: { name: departmentName },
-    include: { children: { orderBy: { name: "asc" } } },
-  });
+  const root = await prisma.team.findUniqueOrThrow({ where: { id: rootTeamId } });
 
   const { graph, nodes, names } = await loadGraph();
+  const kindById = new Map(nodes.map((n) => [n.id, n.kind]));
 
-  // Entry is allowed if the viewer can see the department itself or any team
-  // within it — a team lead gets the page, scoped to their own team.
+  const childrenOf = (id: string) =>
+    nodes.filter((n) => n.parentId === id).sort((a, b) => a.name.localeCompare(b.name));
+
+  // Entry is allowed if the viewer can see this node or anything beneath it.
+  const everythingBelow = descendantIds(rootTeamId, nodes);
   const canSeeAnything =
-    canViewTeamAggregate(viewer, department.id, graph) ||
-    department.children.some((c) => canViewTeamAggregate(viewer, c.id, graph));
+    canViewTeamAggregate(viewer, rootTeamId, graph) ||
+    everythingBelow.some((id) => canViewTeamAggregate(viewer, id, graph));
   if (!canSeeAnything) {
-    throw new AccessDeniedError("You do not have access to this department.");
+    throw new AccessDeniedError("You do not have access to this team.");
   }
 
   // isSelf: false is the line that keeps self-assessments out of every count.
@@ -82,41 +96,91 @@ export async function loadDepartmentView(
     byNode.set(r.teamIdAtRating, list);
   }
 
-  const departmentDistribution = rollUp(department.id, nodes, byNode);
+  /**
+   * Suppression is computed across a full sibling set before entitlement is
+   * applied. The order matters: filtering first would change which groups count
+   * as siblings, so the residual rule would protect the wrong group.
+   */
+  function buildLevel(siblings: OrgNode[]): TeamNodeView[] {
+    const distributions = siblings.map((s) => rollUp(s.id, nodes, byNode));
+    const visibility = applySuppression(distributions);
 
-  // Suppression is computed over every sibling, then entitlement is applied.
-  // Doing it in this order matters: if we filtered first, a viewer who can see
-  // only some teams would change which groups count as siblings, and the
-  // residual rule would protect the wrong group.
-  const teamDistributions = department.children.map((child) =>
-    computeDistribution(child.id, byNode.get(child.id) ?? []),
-  );
-  const visibility: MaybeSuppressed[] = applySuppression(teamDistributions);
+    return siblings
+      .map((sibling, i) => {
+        const v = visibility[i];
+        return {
+          id: sibling.id,
+          name: names.get(sibling.id) ?? "Unknown",
+          kind: kindById.get(sibling.id) ?? "TEAM",
+          view: v,
+          flag: v.suppressed ? null : evaluateFlag(v.distribution),
+          ownHeadcount: v.suppressed ? null : (byNode.get(sibling.id)?.length ?? 0),
+          children: buildLevel(childrenOf(sibling.id)),
+        };
+      })
+      .filter((t) => canViewTeamAggregate(viewer, t.id, graph) || t.children.length > 0);
+  }
 
-  const teams = visibility
-    .map((v) => {
-      const nodeId = v.suppressed ? v.nodeId : v.distribution.nodeId;
-      return {
-        id: nodeId,
-        name: names.get(nodeId) ?? "Unknown",
-        view: v,
-        flag: v.suppressed ? null : evaluateFlag(v.distribution),
-      };
-    })
-    .filter((t) => canViewTeamAggregate(viewer, t.id, graph));
-
-  // The department roll-up covers people outside a team lead's line, so it is
-  // withheld unless the viewer is entitled to the department itself. Returning
-  // it alongside a filtered team list would leak the total they cannot see.
-  const canSeeDepartmentTotals = canViewTeamAggregate(viewer, department.id, graph);
+  const rootDistribution = rollUp(rootTeamId, nodes, byNode);
+  const canSeeRootTotals = canViewTeamAggregate(viewer, rootTeamId, graph);
 
   return {
     cycle,
-    department: { id: department.id, name: department.name },
-    departmentDistribution: canSeeDepartmentTotals ? departmentDistribution : null,
-    departmentFlag: canSeeDepartmentTotals ? evaluateFlag(departmentDistribution) : null,
-    teams,
+    root: {
+      id: root.id,
+      name: root.name,
+      kind: root.kind,
+      // Withheld unless entitled: a roll-up covering people outside the
+      // viewer's line would let them subtract their way to the rest.
+      distribution: canSeeRootTotals ? rootDistribution : null,
+      flag: canSeeRootTotals ? evaluateFlag(rootDistribution) : null,
+      ownHeadcount: canSeeRootTotals ? (byNode.get(rootTeamId)?.length ?? 0) : null,
+    },
+    ancestry: ancestryOf(root.id, nodes).map((id) => ({
+      id,
+      name: names.get(id) ?? "Unknown",
+      kind: kindById.get(id) ?? "TEAM",
+    })),
+    children: buildLevel(childrenOf(rootTeamId)),
   };
+}
+
+function descendantIds(id: string, nodes: readonly OrgNode[]): string[] {
+  const out: string[] = [];
+  const queue = nodes.filter((n) => n.parentId === id);
+  const seen = new Set<string>([id]);
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    if (seen.has(next.id)) continue;
+    seen.add(next.id);
+    out.push(next.id);
+    queue.push(...nodes.filter((n) => n.parentId === next.id));
+  }
+  return out;
+}
+
+/** Root-first path to this node, inclusive. */
+function ancestryOf(id: string, nodes: readonly OrgNode[]): string[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  let current: string | null = id;
+  while (current !== null && !seen.has(current)) {
+    chain.unshift(current);
+    seen.add(current);
+    current = byId.get(current)?.parentId ?? null;
+  }
+  return chain;
+}
+
+/** Convenience wrapper: resolve a department by name, then load its tree. */
+export async function loadDepartmentView(
+  viewer: Viewer,
+  cycleName: string,
+  departmentName: string,
+) {
+  const department = await prisma.team.findFirstOrThrow({ where: { name: departmentName } });
+  return loadTeamTreeView(viewer, cycleName, department.id);
 }
 
 /**

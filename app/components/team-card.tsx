@@ -1,0 +1,112 @@
+import Link from "next/link";
+import { EXCEEDING_PLUS_THRESHOLD } from "@/lib/rules";
+import type { TeamNodeView } from "@/lib/calibration";
+
+function pct(n: number) {
+  return `${Math.round(n * 100)}%`;
+}
+
+/**
+ * One team in the list. Clicking it expands the level breakdown in place —
+ * the "why is it flagged" answer belongs next to the flag, not in a separate
+ * section the reader has to go find.
+ */
+export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: string }) {
+  if (team.view.suppressed) {
+    return (
+      <article className="team-row is-suppressed">
+        <h3>
+          {team.name}
+          <span className="chip hidden-chip">Hidden</span>
+        </h3>
+        <span className="meta">
+          {team.view.reason === "BELOW_MIN_SIZE"
+            ? `Under ${team.view.minGroupSize} people`
+            : "Hidden so a smaller team cannot be worked out"}
+        </span>
+      </article>
+    );
+  }
+
+  const d = team.view.distribution;
+  const flagged = team.flag?.flagged ?? false;
+  const subTeamCount = team.children.length;
+
+  return (
+    <details className={`team-row${flagged ? " flagged" : ""}`} open={flagged}>
+      <summary>
+        <h3>
+          <Link href={`/team/${team.id}`} style={{ color: "inherit", textDecoration: "none" }}>
+            {team.name}
+          </Link>
+          {flagged ? (
+            <span className="chip">Flagged</span>
+          ) : (
+            <span className="chip quiet">Within guide</span>
+          )}
+          <span className="twisty">
+            {flagged ? "Why" : "Breakdown"}
+          </span>
+        </h3>
+        <span className="meta">
+          {d.headcount} {d.headcount === 1 ? "person" : "people"}
+          {subTeamCount > 0
+            ? ` · ${subTeamCount} ${subTeamCount === 1 ? "squad" : "squads"}`
+            : ""}
+        </span>
+        <div className={`bar${flagged ? " hot" : ""}`}>
+          <span>Exceeding+</span>
+          <div className="t">
+            <div className="f" style={{ width: `${Math.min(100, d.exceedingPlusShare * 100)}%` }} />
+            <div className="mk" style={{ left: `${EXCEEDING_PLUS_THRESHOLD * 100}%` }} />
+          </div>
+          <span>
+            {d.exceedingPlusCount} · {pct(d.exceedingPlusShare)}
+          </span>
+        </div>
+      </summary>
+
+      <div className="detail">
+        {flagged && (
+          <p className="note">
+            {pct(d.exceedingPlusShare)} rated Exceeding or above, against a{" "}
+            {pct(EXCEEDING_PLUS_THRESHOLD)} guide. That is a prompt to talk, not a quota — the
+            numbers do not say any individual rating is wrong.
+          </p>
+        )}
+
+        <div className="bars">
+          {d.counts
+            .slice()
+            .reverse()
+            .map((c) => (
+              <div key={c.level.key} className={`bar${c.level.isExceedingOrAbove ? " counted" : ""}`}>
+                <span>{c.level.label}</span>
+                <div className="t">
+                  <div className="f" style={{ width: `${c.share * 100}%` }} />
+                </div>
+                <span>
+                  {c.count} · {pct(c.share)}
+                </span>
+              </div>
+            ))}
+        </div>
+
+        {team.ownHeadcount !== null && subTeamCount > 0 && (
+          <p className="note">
+            {d.headcount} people in total — {team.ownHeadcount} reporting directly, the rest across{" "}
+            {subTeamCount} {subTeamCount === 1 ? "squad" : "squads"}.
+          </p>
+        )}
+
+        {subTeamCount > 0 && (
+          <div className="subteams">
+            {team.children.map((child) => (
+              <TeamCard key={child.id} team={child} cycleName={cycleName} />
+            ))}
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
