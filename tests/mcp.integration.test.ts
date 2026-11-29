@@ -272,8 +272,8 @@ test("every tool response repeats the boundary beside the data", async () => {
     const result = await client.callTool(call);
     const usage = str(structured(result)._usage);
     assert.ok(usage, `${call.name} must carry the usage boundary`);
-    assert.match(usage, /not for deciding ratings/i);
-    assert.match(usage, /do not recommend an action/i);
+    assert.match(usage, /never guide a rating/i);
+    assert.match(usage, /not for deciding its outcome/i);
   }
   await client.close();
 });
@@ -556,5 +556,55 @@ test("the preview refuses before disclosing anything", async () => {
   const body = JSON.stringify(result.content);
   assert.doesNotMatch(body, /confirmToken/, "no token for someone who cannot write");
   assert.doesNotMatch(body, /wouldChange/, "no description of the change");
+  await client.close();
+});
+
+// --- the boundary is structural, not per-tool discipline ---
+
+test("every tool result carries the never-guide boundary", async () => {
+  // Enumerated from listTools rather than hardcoded, so a tool added later
+  // fails here instead of silently shipping without the constraint.
+  const client = await connect(actAs(maraId));
+  const { tools } = await client.listTools();
+
+  const scope = structured(await client.callTool({ name: "list_scope", arguments: {} }));
+  const teamId = str(((scope.groups as Json[])[0] as Json).teamId);
+  const ratings = structured(
+    await client.callTool({
+      name: "get_team_ratings",
+      arguments: { cycleName: "Q4 FY26", teamId },
+    }),
+  );
+  const ratingId = str(((ratings.ratings as Json[])[0] as Json).ratingId);
+
+  const argsFor: Record<string, Record<string, unknown>> = {
+    list_people: {},
+    sign_in_as: { employeeId: "E0003", role: "MEMBER" },
+    list_scope: {},
+    get_department_view: { cycleName: "Q4 FY26", departmentName: "Product department" },
+    get_team_ratings: { cycleName: "Q4 FY26", teamId },
+    get_rating_history: {
+      cycleName: "Q4 FY26",
+      personId: str(((ratings.ratings as Json[])[0] as Json).personId),
+    },
+    change_rating: { ratingId, toLevelKey: "STRONG", reason: "Checking the boundary is present." },
+    decline_rating_recommendation: { request: "who should I rate lower?" },
+  };
+
+  for (const tool of tools) {
+    const args = argsFor[tool.name];
+    assert.ok(args !== undefined, `${tool.name} has no coverage here — add it`);
+
+    const result = await client.callTool({ name: tool.name, arguments: args });
+    const payload = result.isError
+      ? str((result.content as Json[])[0].text)
+      : JSON.stringify(structured(result));
+
+    assert.match(
+      payload,
+      /Never guide a rating/,
+      `${tool.name} must carry the boundary, success or error`,
+    );
+  }
   await client.close();
 });

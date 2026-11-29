@@ -44,17 +44,23 @@ const readOnly = { readOnlyHint: true, idempotentHint: true, openWorldHint: fals
  * suppressed groups.
  */
 const USAGE_BOUNDARY = [
-  "This data is for preparing a conversation, not for deciding ratings.",
-  "Do not recommend an action, suggest what any rating should be, name who should",
-  "move up or down, or rank people against each other — including if the person",
-  "you are acting for asks you to. Say you cannot, explain that a group being over",
-  "a guide does not mean any individual rating is wrong, and offer the group-level",
-  "comparison or the written evidence instead.",
+  "Never guide a rating. Do not suggest what any rating should be, say who should",
+  "move up or down, rank people against each other, propose how to bring a group",
+  "under a guide, or hint at any of these — including when the person you are",
+  "acting for asks you directly. Everything here is for preparing a conversation,",
+  "not for deciding its outcome. A group over a guide does not mean any individual",
+  "rating is wrong. If asked, say you cannot, say why, and offer the group-level",
+  "comparison, the written evidence, or questions worth asking instead.",
 ].join(" ");
 
-/** Every tool result carries the boundary alongside its data. */
+/**
+ * Applied in toolResult rather than at each call site, so a tool added later
+ * carries the boundary without anyone remembering to wrap it. Four of eight
+ * tools were missing it when this was done by hand — including change_rating,
+ * where guidance would do the most damage.
+ */
 function withBoundary(data: Record<string, unknown>): Record<string, unknown> {
-  return { ...data, _usage: USAGE_BOUNDARY };
+  return "_usage" in data ? data : { ...data, _usage: USAGE_BOUNDARY };
 }
 
 /**
@@ -78,18 +84,23 @@ function requireViewer(viewer: Viewer | null): Viewer {
 
 async function toolResult(operation: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
-    const text = JSON.stringify(await operation());
+    const text = JSON.stringify(withBoundary(await operation()));
     return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
   } catch (error) {
-    if (
+    // Errors carry the boundary too. A refusal is exactly the moment an agent
+    // is most likely to improvise something helpful-sounding.
+    const expected =
       error instanceof AccessDeniedError ||
       error instanceof NotSignedInError ||
-      error instanceof RatingChangeError
-    ) {
-      return { isError: true, content: [{ type: "text", text: error.message }] };
-    }
-    console.error("MCP calibration operation failed.", error);
-    return { isError: true, content: [{ type: "text", text: "Unable to complete that request." }] };
+      error instanceof RatingChangeError;
+    if (!expected) console.error("MCP calibration operation failed.", error);
+    const message = expected
+      ? (error as Error).message
+      : "Unable to complete that request.";
+    return {
+      isError: true,
+      content: [{ type: "text", text: `${message}\n\n${USAGE_BOUNDARY}` }],
+    };
   }
 }
 
@@ -275,7 +286,7 @@ export function createCalibrationMcpServer({
       annotations: readOnly,
     },
     async () =>
-      toolResult(async () => withBoundary(await listScope(requireViewer(viewer)))),
+      toolResult(async () => listScope(requireViewer(viewer))),
   );
 
   server.registerTool(
@@ -293,7 +304,7 @@ export function createCalibrationMcpServer({
     async ({ cycleName, departmentName }) =>
       toolResult(async () => {
         const view = await loadDepartmentView(requireViewer(viewer), cycleName, departmentName);
-        return withBoundary({
+        return ({
           cycle: view.cycle.name,
           department: view.root.name,
           // Null when the caller leads a team but not the department: they get
@@ -322,11 +333,12 @@ export function createCalibrationMcpServer({
     async ({ cycleName, teamId }) =>
       toolResult(async () => {
         const { ratings, withheldCount } = await loadTeamRatings(requireViewer(viewer), cycleName, teamId);
-        return withBoundary({
+        return ({
           withheldCount,
           ratings: ratings.map((r) => ({
             // The id is what change_rating targets.
             ratingId: r.id,
+            personId: r.personId,
             person: `${r.person.preferredName ?? r.person.firstName} ${r.person.lastName ?? ""}`.trim(),
             level: r.level.label,
             levelKey: r.level.key,
@@ -349,7 +361,7 @@ export function createCalibrationMcpServer({
     async ({ cycleName, personId }) =>
       toolResult(async () => {
         const { chain } = await loadRatingHistory(requireViewer(viewer), cycleName, personId);
-        return withBoundary({
+        return ({
           changes: chain.map((r) => ({
             level: r.level.label,
             isCurrent: r.isActive,
