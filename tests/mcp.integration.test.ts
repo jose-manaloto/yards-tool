@@ -97,6 +97,7 @@ test("an agent can list the calibration tools", async () => {
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
+    "change_rating",
     "decline_rating_recommendation",
     "get_department_view",
     "get_rating_history",
@@ -105,10 +106,11 @@ test("an agent can list the calibration tools", async () => {
     "list_scope",
     "sign_in_as",
   ]);
-  // Every tool is read-only: the agent cannot change a rating.
+  // Only change_rating writes, and it records a decision rather than making
+  // one. Everything else is read-only.
   assert.equal(
-    tools.every((t) => t.annotations?.readOnlyHint === true),
-    true,
+    tools.filter((t) => t.annotations?.readOnlyHint !== true).length,
+    1,
   );
   await client.close();
 });
@@ -290,14 +292,11 @@ test("the decline tool returns wording rather than leaving it to the model", asy
   await client.close();
 });
 
-test("no tool can write a rating", async () => {
+test("change_rating is the only tool that writes", async () => {
   const client = await connect(actAs(belleId));
   const { tools } = await client.listTools();
-  assert.equal(
-    tools.every((t) => t.annotations?.readOnlyHint === true),
-    true,
-    "every tool must be read-only",
-  );
+  const writers = tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name);
+  assert.deepEqual(writers, ["change_rating"], "exactly one write tool, named for what it does");
   await client.close();
 });
 
@@ -443,5 +442,119 @@ test("a member with no groups is told so, rather than given an empty list", asyn
   const scope = structured(await client.callTool({ name: "list_scope", arguments: {} }));
   assert.equal((scope.groups as Json[]).length, 0);
   assert.match(str(scope.note), /lead no groups/i);
+  await client.close();
+});
+
+// --- the one write: executing a decision, not making one ---
+
+async function firstRatingId(token: string, teamName: string) {
+  const client = await connect(token);
+  const scope = structured(await client.callTool({ name: "list_scope", arguments: {} }));
+  const group = (scope.groups as Json[]).find((g) => g.name === teamName);
+  assert.ok(group, `expected ${teamName} in scope`);
+  const ratings = structured(
+    await client.callTool({
+      name: "get_team_ratings",
+      arguments: { cycleName: "Q4 FY26", teamId: str(group.teamId) },
+    }),
+  );
+  await client.close();
+  return (ratings.ratings as Json[])[0];
+}
+
+test("change_rating previews before it writes", async () => {
+  const rating = await firstRatingId(actAs(maraId), "Product");
+  const client = await connect(actAs(maraId));
+  const preview = structured(
+    await client.callTool({
+      name: "change_rating",
+      arguments: {
+        ratingId: str(rating.ratingId),
+        toLevelKey: "STRONG",
+        reason: "Previewing only; this must not be written.",
+      },
+    }),
+  );
+  assert.equal(preview.applied, false, "the first call must not write");
+  assert.ok(preview.confirmToken, "a preview returns a token");
+  assert.ok((preview.wouldChange as Json).from, "the preview says what would change");
+  await client.close();
+});
+
+test("a confirmation cannot be reused for a different change", async () => {
+  const rating = await firstRatingId(actAs(maraId), "Product");
+  const client = await connect(actAs(maraId));
+  const preview = structured(
+    await client.callTool({
+      name: "change_rating",
+      arguments: {
+        ratingId: str(rating.ratingId),
+        toLevelKey: "STRONG",
+        reason: "The reason the person actually gave for this change.",
+      },
+    }),
+  );
+
+  // Same token, different reason: the token commits to what was shown.
+  const tampered = await client.callTool({
+    name: "change_rating",
+    arguments: {
+      ratingId: str(rating.ratingId),
+      toLevelKey: "STRONG",
+      reason: "A reason the person never gave at all.",
+      confirmToken: str(preview.confirmToken),
+    },
+  });
+  assert.equal(tampered.isError, true);
+  await client.close();
+});
+
+test("a member cannot write, even with a well-formed call", async () => {
+  // Ana leads nobody. The write path runs the same permission check as the UI.
+  const rating = await firstRatingId(actAs(belleId), "Product");
+  const client = await connect(actAs(anaId));
+  const result = await client.callTool({
+    name: "change_rating",
+    arguments: {
+      ratingId: str(rating.ratingId),
+      toLevelKey: "EXCEEDING",
+      reason: "A member should not be able to do this at all.",
+    },
+  });
+  assert.equal(result.isError, true);
+  await client.close();
+});
+
+test("a change with a token-length reason is refused", async () => {
+  const rating = await firstRatingId(actAs(maraId), "Product");
+  const client = await connect(actAs(maraId));
+  const result = await client
+    .callTool({
+      name: "change_rating",
+      arguments: { ratingId: str(rating.ratingId), toLevelKey: "STRONG", reason: "no" },
+    })
+    .catch((err: Error) => ({ isError: true, content: [{ type: "text", text: err.message }] }));
+  assert.equal(result.isError, true, "the schema requires a reason of real length");
+  await client.close();
+});
+
+test("the preview refuses before disclosing anything", async () => {
+  // A preview is a read. Without a permission check it would hand a member a
+  // colleague's name and current rating, plus a token that could never work.
+  const rating = await firstRatingId(actAs(belleId), "Product");
+  const client = await connect(actAs(anaId));
+  const result = await client.callTool({
+    name: "change_rating",
+    arguments: {
+      ratingId: str(rating.ratingId),
+      toLevelKey: "EXCEPTIONAL",
+      reason: "A member should not get as far as a preview.",
+    },
+  });
+
+  assert.equal(result.isError, true);
+  const body = JSON.stringify(result.content);
+  assert.doesNotMatch(body, /confirmToken/, "no token for someone who cannot write");
+  assert.doesNotMatch(body, /wouldChange/, "no description of the change");
   await client.close();
 });

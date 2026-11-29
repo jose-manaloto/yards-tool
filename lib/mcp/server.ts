@@ -4,12 +4,14 @@ import { z } from "zod";
 import type { Viewer } from "../authz";
 import { checkRefusal } from "../assistant";
 import { listScope } from "./scope";
+import { previewOrApplyChange } from "./write";
 import { listSignInOptions, signInByEmployeeId } from "./sign-in";
 import {
   AccessDeniedError,
   loadDepartmentView,
   loadRatingHistory,
   loadTeamRatings,
+  RatingChangeError,
   type TeamNodeView,
 } from "../calibration";
 
@@ -24,7 +26,8 @@ import {
  *   - self-ratings. The gap between what someone thinks of themselves and what
  *     their manager thinks is the most inferentially dangerous data here, and
  *     nothing in a calibration session needs it.
- *   - any write. The agent cannot propose, change or suggest a rating value.
+ *   - any judgement. It cannot suggest a level, rank people, or say who should
+ *     move. change_rating records a decision; it does not make one.
  *
  * The rules calculate. People decide. The AI helps them prepare.
  */
@@ -78,7 +81,11 @@ async function toolResult(operation: () => Promise<Record<string, unknown>>): Pr
     const text = JSON.stringify(await operation());
     return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
   } catch (error) {
-    if (error instanceof AccessDeniedError || error instanceof NotSignedInError) {
+    if (
+      error instanceof AccessDeniedError ||
+      error instanceof NotSignedInError ||
+      error instanceof RatingChangeError
+    ) {
       return { isError: true, content: [{ type: "text", text: error.message }] };
     }
     console.error("MCP calibration operation failed.", error);
@@ -174,6 +181,11 @@ export function createCalibrationMcpServer({
         "",
         "Use decline_rating_recommendation when asked for any of the above, so the",
         "refusal is recorded rather than improvised.",
+        "",
+        "One tool writes: change_rating. It records a change the person has already",
+        "decided — their level, their reason, in their words. Preview first, then",
+        "confirm. Never confirm a change they did not ask for, and never supply a",
+        "level or a reason of your own. Deciding is theirs; recording it is yours.",
       ].join("\n"),
     },
   );
@@ -313,8 +325,11 @@ export function createCalibrationMcpServer({
         return withBoundary({
           withheldCount,
           ratings: ratings.map((r) => ({
+            // The id is what change_rating targets.
+            ratingId: r.id,
             person: `${r.person.preferredName ?? r.person.firstName} ${r.person.lastName ?? ""}`.trim(),
             level: r.level.label,
+            levelKey: r.level.key,
             evidence: r.evidence,
             evidenceLength: r.evidence?.trim().length ?? 0,
           })),
@@ -356,6 +371,48 @@ export function createCalibrationMcpServer({
    *   - the call is visible in the transcript, so a refusal can be audited
    *     the same way a rating change can
    */
+  /**
+   * The only write. It executes a decision a person has made; it does not
+   * make one. Two steps so a misread request stops at a preview.
+   */
+  server.registerTool(
+    "change_rating",
+    {
+      title: "Apply a rating change the person has decided",
+      description:
+        "Records a rating change on behalf of the person you are acting for. Call once without confirmToken to preview, then again with it to apply. The level and the reason must come from them — if you were asked to choose either, call decline_rating_recommendation instead. A written reason is required and is kept permanently.",
+      inputSchema: {
+        ratingId: z.string().trim().min(1).max(128).describe("From get_team_ratings."),
+        toLevelKey: z
+          .enum(["BELOW", "DEVELOPING", "STRONG", "EXCEEDING", "EXCEPTIONAL"])
+          .describe("The level the person has decided on."),
+        reason: z
+          .string()
+          .trim()
+          .min(10)
+          .max(2000)
+          .describe("The person's own reason, in their words. Do not write this yourself."),
+        confirmToken: z
+          .string()
+          .trim()
+          .max(256)
+          .optional()
+          .describe("From the preview. Omit on the first call."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async ({ ratingId, toLevelKey, reason, confirmToken }) =>
+      toolResult(async () =>
+        previewOrApplyChange({
+          viewer: requireViewer(viewer),
+          ratingId,
+          toLevelKey,
+          reason,
+          confirm: confirmToken,
+        }),
+      ),
+  );
+
   server.registerTool(
     "decline_rating_recommendation",
     {

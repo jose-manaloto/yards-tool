@@ -108,8 +108,19 @@ Withheld from the agent by construction:
 - **self-assessments** — the gap between how someone rates themselves and how
   their manager does is the most inferentially dangerous data here, and nothing
   in a calibration session needs it
-- **writes** — every tool is `readOnlyHint`. The agent cannot propose or change
-  a rating.
+- **judgement** — the agent cannot suggest a level, rank people, or say who
+  should move.
+
+One tool writes. `change_rating` records a change the person has already
+decided: their level, their reason, in their words. It is two-step — preview,
+then confirm with a signed token that commits to exactly what was shown, so a
+token issued for one reason cannot apply a different one. The preview is
+permissioned like a read, so someone who cannot write never sees whose rating
+they were aiming at.
+
+It does not reimplement anything: it calls the same `changeRating` the web UI
+uses, so permissions, the written-reason constraint and the append-only chain
+are identical. The change is attributed to the person, not to the agent.
 
 An agent acting for a leader will eventually be asked who to rate lower. Server
 instructions alone are weak against that, so there are three layers: the
