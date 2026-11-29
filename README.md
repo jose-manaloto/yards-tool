@@ -172,6 +172,12 @@ route types — neither is committed, and tsc needs both.
 
 ## Tests
 
+Access rules are enforced in `lib/calibration.ts`, which both the web pages
+and the MCP server go through — nothing is hidden only in a component.
+`tests/parity.integration.test.ts` checks that by reading the bytes each path
+actually sends: the server-rendered payload, not the painted page. A rule
+enforced client-side would fail there.
+
 ```bash
 npm test         # rules engine + permissions, no database needed
 npm run test:db  # proves the database rejects bad writes

@@ -89,7 +89,12 @@ jobs:
           npm start -- -p 3000 &
           npx wait-on http://localhost:3000/sign-in --timeout 60000
 
-      - name: MCP integration tests
+      - name: Integration and parity tests
         # Proves an agent sees exactly what the person it acts for may see,
-        # and that the refusal harness is in place.
-        run: npx tsx --test tests/mcp.integration.test.ts tests/mcp-demo.integration.test.ts
+        # that the refusal harness is in place, and that the web and MCP
+        # paths withhold the same data — server-side, not just unrendered.
+        run: >-
+          npx tsx --test
+          tests/mcp.integration.test.ts
+          tests/mcp-demo.integration.test.ts
+          tests/parity.integration.test.ts
