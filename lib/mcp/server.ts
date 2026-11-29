@@ -118,7 +118,18 @@ function serialiseTeam(t: TeamNodeView): Record<string, unknown> {
   };
 }
 
-export function createCalibrationMcpServer({ viewer }: { viewer: Viewer | null }) {
+export function createCalibrationMcpServer({
+  viewer,
+  onSignIn,
+}: {
+  viewer: Viewer | null;
+  /**
+   * Called when sign_in_as succeeds. The public demo endpoint uses this to
+   * remember the identity against the transport session, so an agent that
+   * cannot send headers does not have to carry a token itself.
+   */
+  onSignIn?: (viewer: Viewer) => Promise<void>;
+}) {
   const server = new McpServer(
     { name: "yards-calibration", version: "0.1.0" },
     {
@@ -208,8 +219,21 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer | null }
     async ({ employeeId, role }) =>
       toolResult(async () => {
         const signedIn = await signInByEmployeeId(employeeId, role);
+
+        if (onSignIn) {
+          await onSignIn({ personId: signedIn.personId, role });
+          return {
+            actingAs: signedIn.actingAs,
+            sessionHeld: true,
+            howToUse:
+              "You are signed in for this connection. Every tool is now scoped to this person. Call sign_in_as again to switch.",
+          };
+        }
+
         return {
-          ...signedIn,
+          actAsToken: signedIn.actAsToken,
+          actingAs: signedIn.actingAs,
+          sessionHeld: false,
           howToUse:
             "Set this as the x-act-as header on the MCP connection and reconnect. Without it, data tools refuse.",
         };

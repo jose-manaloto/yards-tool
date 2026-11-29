@@ -116,6 +116,20 @@ The layer that matters most is structural: the tools return nothing that could
 support a recommendation. No rankings, no self-assessments, no suppressed
 groups, no writes.
 
+### Public demo endpoint
+
+`POST /api/mcp/demo` takes no headers at all — some connectors (Grok's among
+them) accept a URL and nothing else.
+
+The agent connects, calls `sign_in_as`, and the **server** holds the identity
+against the transport's session id, stored in the database because serverless
+gives a fresh process per request. The agent never carries a token.
+
+This removes the outer gate, not the rules inside it. An agent here still acts
+as a named person: sign in as Ana and you get Ana's access, which is almost
+nothing. Two connections do not share an identity, and every data tool refuses
+until one is chosen. `/api/mcp` keeps its bearer token.
+
 Mint a token for testing:
 
 ```bash

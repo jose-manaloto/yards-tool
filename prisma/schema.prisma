@@ -36,12 +36,12 @@ model Team {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  parent   Team?  @relation("TeamHierarchy", fields: [parentTeamId], references: [id])
-  children Team[] @relation("TeamHierarchy")
+  parent   Team?   @relation("TeamHierarchy", fields: [parentTeamId], references: [id])
+  children Team[]  @relation("TeamHierarchy")
   leader   Person? @relation("TeamLeader", fields: [leaderId], references: [id])
 
-  members Person[] @relation("TeamMembers")
-  ratings Rating[] @relation("RatingTeamSnapshot")
+  members Person[]          @relation("TeamMembers")
+  ratings Rating[]          @relation("RatingTeamSnapshot")
   flags   CalibrationFlag[]
 
   @@index([parentTeamId])
@@ -66,9 +66,10 @@ model Person {
   reports Person[] @relation("ReportingLine")
   team    Team     @relation("TeamMembers", fields: [teamId], references: [id])
 
-  leads          Team[]   @relation("TeamLeader")
-  ratings        Rating[] @relation("RatingSubject")
-  proposedRatings Rating[] @relation("RatingProposer")
+  leads           Team[]       @relation("TeamLeader")
+  mcpSessions     McpSession[]
+  ratings         Rating[]     @relation("RatingSubject")
+  proposedRatings Rating[]     @relation("RatingProposer")
 
   @@index([teamId])
   @@index([managerId])
@@ -124,11 +125,11 @@ model Rating {
   /// Read-only: Prisma must never include it in an INSERT or UPDATE.
   isSelf Boolean @default(dbgenerated())
 
-  cycle      CalibrationCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
-  person     Person           @relation("RatingSubject", fields: [personId], references: [id])
-  teamAtRating Team           @relation("RatingTeamSnapshot", fields: [teamIdAtRating], references: [id])
-  level      RatingLevel      @relation(fields: [levelId], references: [id])
-  proposedBy Person           @relation("RatingProposer", fields: [proposedByPersonId], references: [id])
+  cycle        CalibrationCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  person       Person           @relation("RatingSubject", fields: [personId], references: [id])
+  teamAtRating Team             @relation("RatingTeamSnapshot", fields: [teamIdAtRating], references: [id])
+  level        RatingLevel      @relation(fields: [levelId], references: [id])
+  proposedBy   Person           @relation("RatingProposer", fields: [proposedByPersonId], references: [id])
 
   modifies   Rating?  @relation("RatingChain", fields: [modifiesRatingId], references: [id])
   modifiedBy Rating[] @relation("RatingChain")
@@ -155,4 +156,24 @@ model CalibrationFlag {
 
   @@unique([cycleId, teamId, ruleKey])
   @@index([cycleId])
+}
+
+/// Who an MCP connection is acting as.
+///
+/// The public demo endpoint takes no headers — an agent connects to a plain
+/// URL, calls sign_in_as, and the server remembers the choice against the
+/// transport's session id. Serverless means a fresh process per request, so
+/// "remembering" has to be in the database rather than in memory.
+///
+/// Short-lived and disposable: this is demo scaffolding, not an auth system.
+model McpSession {
+  id        String   @id
+  personId  String
+  role      String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }

@@ -92,4 +92,4 @@ jobs:
       - name: MCP integration tests
         # Proves an agent sees exactly what the person it acts for may see,
         # and that the refusal harness is in place.
-        run: npx tsx --test tests/mcp.integration.test.ts
+        run: npx tsx --test tests/mcp.integration.test.ts tests/mcp-demo.integration.test.ts

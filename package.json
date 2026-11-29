@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/rules.test.ts tests/authz.test.ts tests/assistant.test.ts",
     "test:db": "dotenv -e .env.local -- tsx --test tests/constraints.test.ts",
-    "test:mcp": "dotenv -e .env.local -- tsx --test tests/mcp.integration.test.ts",
+    "test:mcp": "dotenv -e .env.local -- tsx --test tests/mcp.integration.test.ts tests/mcp-demo.integration.test.ts",
     "test:all": "npm run test && npm run test:db",
     "db:migrate:local": "dotenv -e .env.local -- prisma migrate dev",
     "db:migrate:deploy": "dotenv -e .env.local -- prisma migrate deploy",

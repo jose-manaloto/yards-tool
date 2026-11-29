@@ -103,6 +103,7 @@ export async function signInByEmployeeId(employeeId: string, role: Role) {
   }
 
   return {
+    personId: person.id,
     actAsToken: encodeViewer({ personId: person.id, role }),
     actingAs: {
       employeeId: person.employeeId,
