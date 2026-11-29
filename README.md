@@ -111,6 +111,15 @@ npm run db:seed:local
 npm run dev
 ```
 
+## Continuous integration
+
+Every push and pull request runs the full suite against a Postgres service
+container, not Neon: the constraint tests write rows, and a shared database
+would make them order-dependent and leave debris behind on failure.
+
+Build runs before typecheck, because it generates the Prisma client and Next's
+route types — neither is committed, and tsc needs both.
+
 ## Tests
 
 ```bash
