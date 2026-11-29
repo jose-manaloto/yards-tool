@@ -50,11 +50,7 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
               "Within guide" asserts a status just as much as "Flagged" does. */}
           {team.flag &&
             (flagged ? (
-              <span className="chip">
-                {team.flag.triggered[0]?.ruleKey === "BELOW_OVER_THRESHOLD"
-                  ? "Flagged · low"
-                  : "Flagged · high"}
-              </span>
+              <span className="chip">Flagged</span>
             ) : (
               <span className="chip quiet">Within guide</span>
             ))}
