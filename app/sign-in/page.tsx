@@ -6,22 +6,57 @@ import { ThemeToggle } from "../components/theme-toggle";
 
 export const instant = false;
 
+/**
+ * Three viewers, not twenty-nine. Each one demonstrates a different rung of
+ * the access rules, which is the only reason this screen exists.
+ */
+const CHOICES = [
+  {
+    key: "member",
+    find: { firstName: "Ana" },
+    role: "MEMBER" as const,
+    label: "Team member",
+    blurb: "Sees their own rating only. No team aggregates, no department view.",
+  },
+  {
+    key: "manager",
+    find: { firstName: "Mara" },
+    role: "MEMBER" as const,
+    label: "Team lead",
+    blurb: "Sees and can change their own team. No sibling teams, no department roll-up.",
+  },
+  {
+    key: "leader",
+    find: { firstName: "Belle" },
+    role: "MEMBER" as const,
+    label: "Department leader",
+    blurb: "Sees every team in the department, and runs the calibration session.",
+  },
+  {
+    key: "hr",
+    find: { firstName: "Belle" },
+    role: "HR_ADMIN" as const,
+    label: "HR admin",
+    blurb: "Sees everyone, everywhere. The only access that is granted rather than derived.",
+  },
+];
+
 export default async function SignIn() {
   await connection();
 
-  const people = await prisma.person.findMany({
-    orderBy: [{ team: { name: "asc" } }, { firstName: "asc" }],
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      team: { select: { name: true } },
-      leads: { select: { name: true } },
-    },
-  });
+  const people = await Promise.all(
+    CHOICES.map(async (c) => ({
+      ...c,
+      person: await prisma.person.findFirst({
+        where: c.find,
+        select: { id: true, firstName: true, lastName: true, team: { select: { name: true } } },
+      }),
+    })),
+  );
+  const available = people.filter((p) => p.person !== null);
 
   return (
-    <main className="wrap page" style={{ maxWidth: 560 }}>
+    <main className="wrap page" style={{ maxWidth: 620 }}>
       <section style={{ display: "grid", gap: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ color: "var(--ink)" }}>
@@ -34,46 +69,25 @@ export default async function SignIn() {
         <h1>Sign in</h1>
       </section>
 
-      <p className="callout">
-        <strong>Demo only.</strong> There are no passwords — pick a person and the app trusts you.
-        This exists so the permissions layer can be shown off. Production would swap this one module
-        for a real identity provider; nothing downstream changes.
-      </p>
+      <p className="lede">Choose who to sign in as.</p>
 
-      <form action={signInAction} className="card">
-        <label className="field">
-          <span>Sign in as</span>
-          <select name="personId" required>
-            {people.map((p) => {
-              const leads = p.leads.map((l) => l.name).join(", ");
-              return (
-                <option key={p.id} value={p.id}>
-                  {`${p.firstName}${p.lastName ? ` ${p.lastName}` : ""} — ${p.team.name}${
-                    leads ? ` (leads ${leads})` : ""
-                  }`}
-                </option>
-              );
-            })}
-          </select>
-        </label>
+      <div className="viewer-list">
+        {available.map((c) => (
+          <form key={c.key} action={signInAction} className="viewer-option">
+            <input type="hidden" name="personId" value={c.person!.id} />
+            <input type="hidden" name="role" value={c.role} />
+            <button type="submit" className="viewer-btn">
+              <span className="viewer-role">{c.label}</span>
+              <span className="viewer-name">
+                {c.person!.firstName} {c.person!.lastName ?? ""} · {c.person!.team.name}
+              </span>
+              <span className="viewer-blurb">{c.blurb}</span>
+            </button>
+          </form>
+        ))}
+      </div>
 
-        <label className="field">
-          <span>Role</span>
-          <select name="role">
-            <option value="MEMBER">Member — access from the org tree</option>
-            <option value="HR_ADMIN">HR admin — sees everyone</option>
-          </select>
-        </label>
-
-        <div>
-          <button type="submit">Sign in</button>
-        </div>
-      </form>
-
-      <p className="note">
-        Try a department leader to see every team, a team lead to see only their own, or anyone else
-        to see the access rules refuse.
-      </p>
+      <p className="note">Demo sign-in. No passwords — access rules are real, identity is not.</p>
     </main>
   );
 }

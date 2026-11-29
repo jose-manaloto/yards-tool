@@ -43,31 +43,10 @@
 }
 
 /*
- * Dark theme. Applied either by system preference or by an explicit
- * data-theme="dark", and suppressed by data-theme="light" so the toggle can
- * override the system in both directions.
+ * Light is the default. Dark applies only when explicitly chosen, not from
+ * the system preference: the palette is designed light, and a demo should
+ * look the same on every machine it is shown on.
  */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #16261d;
-    --band: #1c2f24;
-    --surface: #1f3528;
-    --ink: var(--lime-100);
-    --body: #e3fdcbe6;
-    --muted: #e3fdcb99;
-    --line: #e3fdcb26;
-    --line-faint: #e3fdcb14;
-    --accent: var(--lime-100);
-    --track: #2b4436;
-    --fill: #5e8c6e;
-    --hot: var(--lime-100);
-    --destructive: #ff8a8a;
-    --destructive-bg: #3a1f1f;
-
-    color-scheme: dark;
-  }
-}
-
 :root[data-theme="dark"] {
   --bg: #16261d;
   --band: #1c2f24;
@@ -1019,4 +998,53 @@ button.quiet-btn:hover {
 
 .history .history-list {
   margin-top: 10px;
+}
+
+/* ---------- sign-in viewer picker ---------- */
+
+.viewer-list {
+  display: grid;
+  gap: 10px;
+}
+
+.viewer-option {
+  display: contents;
+}
+
+/* A card, not a pill: these are the only choice on the page, so they carry
+   their own explanation rather than sitting behind a dropdown. */
+button.viewer-btn {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 3px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--body);
+  font-weight: 400;
+  font-size: 15px;
+}
+
+button.viewer-btn:hover {
+  background: var(--band);
+  border-color: var(--fill);
+}
+
+.viewer-role {
+  font-weight: 700;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.viewer-name {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.viewer-blurb {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 4px;
 }
