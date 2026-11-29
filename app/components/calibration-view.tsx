@@ -43,6 +43,7 @@ export function CalibrationView({
         rootName={navRoot.root.name}
         teams={navRoot.children}
         currentId={view.root.id}
+        showsFlags={navRoot.children.some((t) => t.flag !== null)}
       />
 
       <div>
@@ -77,8 +78,9 @@ export function CalibrationView({
             {view.root.distribution ? (
               <p className="lede">
                 {view.root.distribution.headcount} people ·{" "}
-                {pct(view.root.distribution.exceedingPlusShare)} rated Exceeding or above, against a{" "}
-                {thresholdPct} guide.
+                {pct(view.root.distribution.exceedingPlusShare)} rated Exceeding or above
+                {/* The guide is named only for a viewer entitled to the flag. */}
+                {view.root.flag ? `, against a ${thresholdPct} guide.` : "."}
               </p>
             ) : view.root.withheldReason === "BELOW_MIN_SIZE" ? (
               <p className="lede">

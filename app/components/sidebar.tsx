@@ -11,12 +11,15 @@ export function Sidebar({
   rootName,
   teams,
   currentId,
+  showsFlags,
 }: {
   cycleName: string;
   rootId: string;
   rootName: string;
   teams: TeamNodeView[];
   currentId: string;
+  /** False when this viewer is not entitled to any flag status. */
+  showsFlags: boolean;
 }) {
   return (
     <nav className="sidebar" aria-label="Organisation">
@@ -37,7 +40,9 @@ export function Sidebar({
       <div className="nav-group">
         <p className="nav-title">Legend</p>
         <p className="note" style={{ padding: "0 12px" }}>
-          A dot marks a group over the 40% guide. Hidden groups have fewer than 5 people.
+          {showsFlags
+            ? "A dot marks a group flagged for discussion. Hidden groups have fewer than 5 people."
+            : "Hidden groups have fewer than 5 people."}
         </p>
       </div>
     </nav>

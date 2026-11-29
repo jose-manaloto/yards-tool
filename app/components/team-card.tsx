@@ -46,15 +46,18 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
           <Link href={`/team/${team.id}`} style={{ color: "inherit", textDecoration: "none" }}>
             {team.name}
           </Link>
-          {flagged ? (
-            <span className="chip">
-              {team.flag?.triggered[0]?.ruleKey === "BELOW_OVER_THRESHOLD"
-                ? "Flagged · low"
-                : "Flagged · high"}
-            </span>
-          ) : (
-            <span className="chip quiet">Within guide</span>
-          )}
+          {/* No chip at all when the viewer may not know the flag status:
+              "Within guide" asserts a status just as much as "Flagged" does. */}
+          {team.flag &&
+            (flagged ? (
+              <span className="chip">
+                {team.flag.triggered[0]?.ruleKey === "BELOW_OVER_THRESHOLD"
+                  ? "Flagged · low"
+                  : "Flagged · high"}
+              </span>
+            ) : (
+              <span className="chip quiet">Within guide</span>
+            ))}
           <span className="twisty">
             {flagged ? "Why" : "Breakdown"}
           </span>
@@ -69,7 +72,12 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
           <span>Exceeding+</span>
           <div className="t">
             <div className="f" style={{ width: `${Math.min(100, d.exceedingPlusShare * 100)}%` }} />
-            <div className="mk" style={{ left: `${EXCEEDING_PLUS_THRESHOLD * 100}%` }} />
+            {/* The guide line is drawn from the flag, not the constant: a
+                viewer who may not know the status may not see where the
+                line sits either. */}
+            {team.flag && (
+              <div className="mk" style={{ left: `${EXCEEDING_PLUS_THRESHOLD * 100}%` }} />
+            )}
           </div>
           <span>
             {d.exceedingPlusCount} · {pct(d.exceedingPlusShare)}

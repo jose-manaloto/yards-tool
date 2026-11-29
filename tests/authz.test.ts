@@ -157,3 +157,16 @@ test("PEOPLE_ADMIN sees every flag", () => {
 test("nobody sees a flag on the root, which has no level above it", () => {
   assert.equal(canViewTeamFlag(member("belle"), "company", graph), false);
 });
+
+test("seeing a team's numbers does not imply seeing its flag", () => {
+  // The guide line, the "Within guide" chip and the threshold text are all
+  // derived from the flag rather than from the threshold constant, so this
+  // asymmetry is what keeps them hidden. Mara gets the numbers; she does not
+  // get the line they are measured against.
+  assert.equal(canViewTeamAggregate(member("mara"), "product", graph), true);
+  assert.equal(canViewTeamFlag(member("mara"), "product", graph), false);
+
+  // Belle gets both, so the markers and chips appear for her.
+  assert.equal(canViewTeamAggregate(member("belle"), "product", graph), true);
+  assert.equal(canViewTeamFlag(member("belle"), "product", graph), true);
+});
