@@ -164,14 +164,20 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
   const rootChildDistributions = children.map((c) =>
     c.view.suppressed ? computeDistribution(c.id, byNode.get(c.id) ?? []) : c.view.distribution,
   );
+  // The minimum-group rule applies to the node being viewed, not only to the
+  // nodes listed beneath it. Without this, a group hidden in its parent's list
+  // would give up its whole distribution to anyone opening it directly.
+  const rootIsBigEnough = rootDistribution.headcount >= MIN_GROUP_SIZE;
+
   const rootTotalIsSafe =
-    children.length === 0 ||
-    canPublishParentTotal({
-      parentHeadcount: rootDistribution.headcount,
-      ownHeadcount: byNode.get(rootTeamId)?.length ?? 0,
-      childDistributions: rootChildDistributions,
-      suppressedChildIds: new Set(children.filter((c) => c.view.suppressed).map((c) => c.id)),
-    });
+    rootIsBigEnough &&
+    (children.length === 0 ||
+      canPublishParentTotal({
+        parentHeadcount: rootDistribution.headcount,
+        ownHeadcount: byNode.get(rootTeamId)?.length ?? 0,
+        childDistributions: rootChildDistributions,
+        suppressedChildIds: new Set(children.filter((c) => c.view.suppressed).map((c) => c.id)),
+      }));
 
   // Withheld unless entitled: a roll-up covering people outside the viewer's
   // line would let them subtract their way to the rest.
@@ -189,9 +195,12 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
       /** Distinguishes "not yours to see" from "hidden to protect a small group". */
       withheldReason: !canViewTeamAggregate(viewer, rootTeamId, graph)
         ? ("NOT_ENTITLED" as const)
-        : rootTotalIsSafe
-          ? null
-          : ("CHILD_RESIDUAL" as const),
+        : !rootIsBigEnough
+          ? ("BELOW_MIN_SIZE" as const)
+          : rootTotalIsSafe
+            ? null
+            : ("CHILD_RESIDUAL" as const),
+      minGroupSize: MIN_GROUP_SIZE,
     },
     ancestry: ancestryOf(root.id, nodes).map((id) => ({
       id,

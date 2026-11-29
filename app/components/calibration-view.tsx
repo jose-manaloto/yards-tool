@@ -68,6 +68,12 @@ export function CalibrationView({ view, navRoot }: { view: View; navRoot: View }
                 {pct(view.root.distribution.exceedingPlusShare)} rated Exceeding or above, against a{" "}
                 {thresholdPct} guide.
               </p>
+            ) : view.root.withheldReason === "BELOW_MIN_SIZE" ? (
+              <p className="lede">
+                This group has fewer than {view.root.minGroupSize} people, so its ratings are not
+                shown — a distribution over a group this small says too much about the individuals
+                in it.
+              </p>
             ) : view.root.withheldReason === "CHILD_RESIDUAL" ? (
               <p className="lede">
                 The {kindLabel} total is not shown, because the groups inside it are small enough

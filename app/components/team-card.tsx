@@ -13,10 +13,15 @@ function pct(n: number) {
  */
 export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: string }) {
   if (team.view.suppressed) {
+    // Still a link: the team page shows who is in the group, which is not the
+    // sensitive part, and its lead needs a way to reach their own team. The
+    // page withholds the distribution under the same rule that hid it here.
     return (
       <article className="team-row is-suppressed">
         <h3>
-          {team.name}
+          <Link href={`/team/${team.id}`} style={{ color: "inherit" }}>
+            {team.name}
+          </Link>
           <span className="chip hidden-chip">Hidden</span>
         </h3>
         <span className="meta">

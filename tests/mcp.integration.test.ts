@@ -150,6 +150,22 @@ test("self-ratings are never returned to the agent", async () => {
   await client.close();
 });
 
+test("a team hidden in the list is still hidden when opened directly", async () => {
+  // Research has 3 people. It is suppressed in the department view; opening it
+  // as a root must not hand over the distribution that suppression protects.
+  const { rows } = await pool.query(`select id from "Team" where name = 'Research'`);
+  const client = await connect(actAs(belleId));
+  const result = await client.callTool({
+    name: "get_department_view",
+    arguments: { cycleName: "Q4 FY26", departmentName: "Research" },
+  });
+  const data = result.structuredContent as any;
+  assert.equal(data.departmentHeadcount, null, "headcount must be withheld");
+  assert.equal(data.departmentExceedingPlusShare, null, "share must be withheld");
+  assert.ok(rows[0].id);
+  await client.close();
+});
+
 test("rating history includes the written reason for a change", async () => {
   const client = await connect(actAs(belleId));
   const { rows } = await pool.query(
