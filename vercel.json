@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["syd1"],
-  "framework": "nextjs"
+  "regions": [
+    "syd1"
+  ],
+  "framework": "nextjs",
+  "buildCommand": "npm run vercel-build"
 }
