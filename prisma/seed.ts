@@ -149,7 +149,21 @@ async function main() {
     data: { leaderId: deptLead.id },
   });
 
-  let employeeSeq = 2;
+  // An HR partner who sits at company level and leads nobody. Their access
+  // comes entirely from the PEOPLE_ADMIN grant, not from the org tree — which is
+  // the whole point of keeping that one role explicit.
+  await prisma.person.create({
+    data: {
+      employeeId: "E0002",
+      firstName: "Nadia",
+      lastName: "Okonjo",
+      email: "nadia.okonjo@example.test",
+      teamId: company.id,
+      startDate: new Date("2022-07-11T00:00:00Z"),
+    },
+  });
+
+  let employeeSeq = 3; // E0001 is the department lead, E0002 the HR partner
   let nameSeq = 0;
   const nextEmployeeId = () => `E${String(employeeSeq++).padStart(4, "0")}`;
 

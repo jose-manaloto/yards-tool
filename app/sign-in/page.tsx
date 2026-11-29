@@ -33,11 +33,12 @@ const CHOICES = [
     blurb: "Sees every team in the department, and runs the calibration session.",
   },
   {
-    key: "hr",
-    find: { firstName: "Belle" },
-    role: "HR_ADMIN" as const,
-    label: "HR admin",
-    blurb: "Sees everyone, everywhere. The only access that is granted rather than derived.",
+    key: "people-admin",
+    find: { firstName: "Nadia" },
+    role: "PEOPLE_ADMIN" as const,
+    label: "People and Culture",
+    blurb:
+      "Sees everyone, everywhere. Leads no team — this is the one access that is granted rather than derived from the org tree.",
   },
 ];
 

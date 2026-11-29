@@ -10,7 +10,7 @@ export function Topbar({
 }: {
   name: string;
   teamName?: string;
-  role: "MEMBER" | "HR_ADMIN";
+  role: "MEMBER" | "PEOPLE_ADMIN";
 }) {
   return (
     <header className="topbar">
@@ -19,7 +19,7 @@ export function Topbar({
           <Logo />
           <span className="who">
             {name}
-            {teamName ? ` · ${teamName}` : ""} · {role === "HR_ADMIN" ? "HR admin" : "Member"}
+            {teamName ? ` · ${teamName}` : ""} · {role === "PEOPLE_ADMIN" ? "People and Culture" : "Member"}
           </span>
         </Link>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

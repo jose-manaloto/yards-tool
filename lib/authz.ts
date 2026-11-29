@@ -4,11 +4,11 @@
  * web UI and the MCP server.
  *
  * Visibility is derived from the org tree rather than stored on Person, so a
- * reorg updates permissions automatically. The one exception is HR_ADMIN,
+ * reorg updates permissions automatically. The one exception is PEOPLE_ADMIN,
  * which is a deliberate, explicit grant.
  */
 
-export type Role = "MEMBER" | "HR_ADMIN";
+export type Role = "MEMBER" | "PEOPLE_ADMIN";
 
 export interface Viewer {
   personId: string;
@@ -81,7 +81,7 @@ export function leadsTeamOrAncestor(viewerId: string, teamId: string, graph: Org
  * Can the viewer see this person's rating, evidence and history?
  *
  * Yes if: they are the subject, somewhere in the subject's reporting line, or
- * lead the subject's team or a team above it. HR_ADMIN sees everyone.
+ * lead the subject's team or a team above it. PEOPLE_ADMIN sees everyone.
  *
  * Note that being a peer is not enough — same team does not grant access.
  */
@@ -90,7 +90,7 @@ export function canViewPersonRating(
   subjectId: string,
   graph: OrgGraph,
 ): boolean {
-  if (viewer.role === "HR_ADMIN") return true;
+  if (viewer.role === "PEOPLE_ADMIN") return true;
   if (viewer.personId === subjectId) return true;
 
   const subject = graph.people.get(subjectId);
@@ -104,7 +104,7 @@ export function canViewPersonRating(
  * Can the viewer change this person's rating?
  *
  * Narrower than viewing: you may never change your own rating, even as
- * HR_ADMIN. Self-assessment is a separate act with its own path.
+ * PEOPLE_ADMIN. Self-assessment is a separate act with its own path.
  */
 export function canChangePersonRating(
   viewer: Viewer,
@@ -124,7 +124,7 @@ export function canChangePersonRating(
  * would leak upward from the people the group is meant to protect.
  */
 export function canViewTeamAggregate(viewer: Viewer, teamId: string, graph: OrgGraph): boolean {
-  if (viewer.role === "HR_ADMIN") return true;
+  if (viewer.role === "PEOPLE_ADMIN") return true;
   return leadsTeamOrAncestor(viewer.personId, teamId, graph);
 }
 

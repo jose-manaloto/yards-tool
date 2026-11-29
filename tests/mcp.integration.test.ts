@@ -20,7 +20,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL,
 });
 
-function actAs(personId: string, role: "MEMBER" | "HR_ADMIN" = "MEMBER") {
+function actAs(personId: string, role: "MEMBER" | "PEOPLE_ADMIN" = "MEMBER") {
   const payload = `${personId}:${role}`;
   return `${payload}.${createHmac("sha256", SECRET).update(payload).digest("hex")}`;
 }

@@ -51,7 +51,7 @@ export function decodeViewer(raw: string | undefined): Viewer | null {
   if (!verify(payload, signature)) return null;
 
   const [personId, role] = payload.split(":");
-  if (!personId || (role !== "MEMBER" && role !== "HR_ADMIN")) return null;
+  if (!personId || (role !== "MEMBER" && role !== "PEOPLE_ADMIN")) return null;
   return { personId, role: role as Role };
 }
 

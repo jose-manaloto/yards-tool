@@ -9,7 +9,7 @@ import type { Role } from "@/lib/authz";
 export async function signInAction(formData: FormData) {
   const personId = String(formData.get("personId") ?? "");
   const role = String(formData.get("role") ?? "MEMBER") as Role;
-  await signInAs(personId, role === "HR_ADMIN" ? "HR_ADMIN" : "MEMBER");
+  await signInAs(personId, role === "PEOPLE_ADMIN" ? "PEOPLE_ADMIN" : "MEMBER");
   redirect("/");
 }
 

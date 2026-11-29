@@ -1,7 +1,7 @@
 /**
  * Mints a signed viewer token for the MCP endpoint's x-act-as header.
  *
- *   npx dotenv -e .env.local -- npx tsx scripts/act-as.ts "Belle" HR_ADMIN
+ *   npx dotenv -e .env.local -- npx tsx scripts/act-as.ts "Belle" PEOPLE_ADMIN
  *
  * Demo tooling only — this is the throwaway auth's equivalent of logging in.
  */
@@ -27,7 +27,7 @@ async function main() {
 
   if (rows.length === 0) throw new Error(`No person matching "${nameQuery}".`);
 
-  const payload = `${rows[0].id}:${role === "HR_ADMIN" ? "HR_ADMIN" : "MEMBER"}`;
+  const payload = `${rows[0].id}:${role === "PEOPLE_ADMIN" ? "PEOPLE_ADMIN" : "MEMBER"}`;
   const token = `${payload}.${createHmac("sha256", secret!).update(payload).digest("hex")}`;
 
   console.error(`# ${rows[0].firstName} ${rows[0].lastName ?? ""} (${role})`);

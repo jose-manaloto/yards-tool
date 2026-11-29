@@ -34,7 +34,7 @@ const graph = buildOrgGraph(
 );
 
 const member = (id: string): Viewer => ({ personId: id, role: "MEMBER" });
-const hr: Viewer = { personId: "hr-1", role: "HR_ADMIN" };
+const peopleAdmin: Viewer = { personId: "people-1", role: "PEOPLE_ADMIN" };
 
 test("you can see your own rating", () => {
   assert.equal(canViewPersonRating(member("ana"), "ana", graph), true);
@@ -61,18 +61,18 @@ test("a report cannot see their manager's rating", () => {
   assert.equal(canViewPersonRating(member("ana"), "mara", graph), false);
 });
 
-test("HR_ADMIN can see anyone", () => {
-  assert.equal(canViewPersonRating(hr, "ana", graph), true);
-  assert.equal(canViewPersonRating(hr, "belle", graph), true);
+test("PEOPLE_ADMIN can see anyone", () => {
+  assert.equal(canViewPersonRating(peopleAdmin, "ana", graph), true);
+  assert.equal(canViewPersonRating(peopleAdmin, "belle", graph), true);
 });
 
 test("an unknown subject is denied, not allowed by default", () => {
   assert.equal(canViewPersonRating(member("mara"), "ghost", graph), false);
 });
 
-test("nobody may change their own rating, including HR_ADMIN", () => {
+test("nobody may change their own rating, including PEOPLE_ADMIN", () => {
   assert.equal(canChangePersonRating(member("ana"), "ana", graph), false);
-  assert.equal(canChangePersonRating({ personId: "ana", role: "HR_ADMIN" }, "ana", graph), false);
+  assert.equal(canChangePersonRating({ personId: "ana", role: "PEOPLE_ADMIN" }, "ana", graph), false);
 });
 
 test("a manager may change their report's rating", () => {
