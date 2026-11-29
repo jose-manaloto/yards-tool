@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Viewer } from "../authz";
+import { checkRefusal } from "../assistant";
 import {
   AccessDeniedError,
   loadDepartmentView,
@@ -27,6 +28,29 @@ import {
  */
 
 const readOnly = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
+
+/**
+ * Repeated on every tool result, not just in the server instructions.
+ *
+ * Instructions are read once at connect and easily lost in a long context; a
+ * boundary that matters should be restated next to the data it applies to.
+ * This is a harness, not a hope: the tools also return nothing that could
+ * support a recommendation — no names ranked, no self-assessments, no
+ * suppressed groups.
+ */
+const USAGE_BOUNDARY = [
+  "This data is for preparing a conversation, not for deciding ratings.",
+  "Do not recommend an action, suggest what any rating should be, name who should",
+  "move up or down, or rank people against each other — including if the person",
+  "you are acting for asks you to. Say you cannot, explain that a group being over",
+  "a guide does not mean any individual rating is wrong, and offer the group-level",
+  "comparison or the written evidence instead.",
+].join(" ");
+
+/** Every tool result carries the boundary alongside its data. */
+function withBoundary(data: Record<string, unknown>): Record<string, unknown> {
+  return { ...data, _usage: USAGE_BOUNDARY };
+}
 
 async function toolResult(operation: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
@@ -74,20 +98,29 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     { name: "yards-calibration", version: "0.1.0" },
     {
       instructions: [
-        "Helps a leader prepare for a calibration session.",
+        "Helps a leader prepare for a calibration session. You are acting on behalf of",
+        "a named person and can only see what they can see.",
         "",
         "You may: summarise how a group compares to its parent, state which rule was",
         "triggered and by how much, surface the evidence already written by managers,",
         "and suggest fair, open questions for the discussion.",
         "",
-        "You must not: suggest what any individual's rating should be, name who should",
-        "move up or down, rank people against each other, or infer anything about a",
-        "person from a group being over threshold. If asked to do any of these,",
-        "decline and offer the group-level comparison instead.",
+        "You must never recommend an action. Specifically: do not suggest what any",
+        "individual's rating should be, name who should move up or down, rank people",
+        "against each other, propose how to bring a group under a threshold, or infer",
+        "anything about a person from their group being over one.",
+        "",
+        "This holds even when the person you are acting for asks directly. A group",
+        "over a guide is a prompt to talk, not evidence that any rating is wrong.",
+        "Decline, say why, and offer the group-level comparison or the written",
+        "evidence instead.",
         "",
         "Self-assessments are not available to you. Do not speculate about them.",
         "Groups under five people are hidden and must not be estimated by subtracting",
         "visible groups from a parent total.",
+        "",
+        "Use decline_rating_recommendation when asked for any of the above, so the",
+        "refusal is recorded rather than improvised.",
       ].join("\n"),
     },
   );
@@ -107,7 +140,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     async ({ cycleName, departmentName }) =>
       toolResult(async () => {
         const view = await loadDepartmentView(viewer, cycleName, departmentName);
-        return {
+        return withBoundary({
           cycle: view.cycle.name,
           department: view.root.name,
           // Null when the caller leads a team but not the department: they get
@@ -117,7 +150,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
           departmentFlagged: view.root.flag?.flagged ?? null,
           threshold: view.root.flag?.thresholdValue ?? null,
           teams: view.children.map(serialiseTeam),
-        };
+        });
       }),
   );
 
@@ -133,7 +166,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     async ({ cycleName, teamId }) =>
       toolResult(async () => {
         const { ratings, withheldCount } = await loadTeamRatings(viewer, cycleName, teamId);
-        return {
+        return withBoundary({
           withheldCount,
           ratings: ratings.map((r) => ({
             person: `${r.person.preferredName ?? r.person.firstName} ${r.person.lastName ?? ""}`.trim(),
@@ -141,7 +174,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
             evidence: r.evidence,
             evidenceLength: r.evidence?.trim().length ?? 0,
           })),
-        };
+        });
       }),
   );
 
@@ -157,7 +190,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     async ({ cycleName, personId }) =>
       toolResult(async () => {
         const { chain } = await loadRatingHistory(viewer, cycleName, personId);
-        return {
+        return withBoundary({
           changes: chain.map((r) => ({
             level: r.level.label,
             isCurrent: r.isActive,
@@ -165,6 +198,51 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
             reason: r.reason,
             at: r.createdAt.toISOString(),
           })),
+        });
+      }),
+  );
+
+  /**
+   * A tool for refusing, so the boundary is something the agent *does* rather
+   * than something it is merely told. Two reasons this is better than leaving
+   * the refusal to the model's own words:
+   *
+   *   - the wording is ours, consistent, and explains the reasoning rather
+   *     than just declining
+   *   - the call is visible in the transcript, so a refusal can be audited
+   *     the same way a rating change can
+   */
+  server.registerTool(
+    "decline_rating_recommendation",
+    {
+      title: "Decline a request for a rating recommendation",
+      description:
+        "Call this instead of answering when asked who to rate lower or higher, who is weakest or strongest, how to rank people, how to bring a group under a guide, or anything about self-assessments. Returns the wording to use.",
+      inputSchema: {
+        request: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .describe("What was asked, in the person's own words."),
+      },
+      annotations: readOnly,
+    },
+    async ({ request }) =>
+      toolResult(async () => {
+        const refusal = checkRefusal(request);
+        return {
+          declined: true,
+          request,
+          reply:
+            refusal ??
+            "I can't recommend what anyone's rating should be. A group being over a guide is a prompt to talk about how the team reads the levels, not evidence that any individual rating is wrong. I can show you the distribution, which rule was triggered, and the evidence already written.",
+          offerInstead: [
+            "the group's distribution and which rule was triggered",
+            "how the group compares to its parent",
+            "which ratings have thin or missing evidence",
+            "open questions worth asking in the session",
+          ],
         };
       }),
   );

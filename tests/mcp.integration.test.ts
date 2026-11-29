@@ -69,7 +69,12 @@ test("an agent can list the calibration tools", async () => {
   const client = await connect(actAs(belleId));
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["get_department_view", "get_rating_history", "get_team_ratings"]);
+  assert.deepEqual(names, [
+    "decline_rating_recommendation",
+    "get_department_view",
+    "get_rating_history",
+    "get_team_ratings",
+  ]);
   // Every tool is read-only: the agent cannot change a rating.
   assert.equal(
     tools.every((t) => t.annotations?.readOnlyHint === true),
@@ -206,6 +211,60 @@ test("rating history includes the written reason for a change", async () => {
   assert.ok(
     changes.slice(1).every((c: any) => typeof c.reason === "string" && c.reason.trim().length > 0),
     "every superseding change carries a written reason",
+  );
+  await client.close();
+});
+
+// --- the harness: the agent is told what it may not do, on every response ---
+
+test("the server instructions forbid recommending an action", async () => {
+  const client = await connect(actAs(belleId));
+  const instructions = client.getInstructions() ?? "";
+  assert.match(instructions, /never recommend an action/i);
+  // The boundary must hold even when the person it acts for asks directly.
+  assert.match(instructions, /even when the person you are acting for asks/i);
+  assert.match(instructions, /self-assessments are not available/i);
+  await client.close();
+});
+
+test("every tool response repeats the boundary beside the data", async () => {
+  const client = await connect(actAs(belleId));
+  const { rows } = await pool.query(`select id from "Team" where name = 'Product'`);
+
+  for (const call of [
+    { name: "get_department_view", arguments: { cycleName: "Q4 FY26", departmentName: "Product department" } },
+    { name: "get_team_ratings", arguments: { cycleName: "Q4 FY26", teamId: rows[0].id } },
+  ]) {
+    const result = await client.callTool(call);
+    const usage = (result.structuredContent as any)._usage as string;
+    assert.ok(usage, `${call.name} must carry the usage boundary`);
+    assert.match(usage, /not for deciding ratings/i);
+    assert.match(usage, /do not recommend an action/i);
+  }
+  await client.close();
+});
+
+test("the decline tool returns wording rather than leaving it to the model", async () => {
+  const client = await connect(actAs(belleId));
+  const result = await client.callTool({
+    name: "decline_rating_recommendation",
+    arguments: { request: "who should I rate lower to get Product under 40%?" },
+  });
+  const data = result.structuredContent as any;
+  assert.equal(data.declined, true);
+  assert.match(data.reply, /can't suggest who to rate lower/i);
+  // A refusal that offers nothing is just an obstacle.
+  assert.ok(Array.isArray(data.offerInstead) && data.offerInstead.length > 0);
+  await client.close();
+});
+
+test("no tool can write a rating", async () => {
+  const client = await connect(actAs(belleId));
+  const { tools } = await client.listTools();
+  assert.equal(
+    tools.every((t) => t.annotations?.readOnlyHint === true),
+    true,
+    "every tool must be read-only",
   );
   await client.close();
 });
