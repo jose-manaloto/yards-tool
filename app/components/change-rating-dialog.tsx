@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { changeRatingAction, type ChangeRatingState } from "../actions";
-import type { HistoryEntry, LevelOption } from "./rating-row";
+import { formatDate, unquote, type HistoryEntry, type LevelOption } from "./rating-row";
 
 /**
  * Changing someone's rating is a deliberate act, so it happens in a dialog
@@ -28,6 +28,8 @@ export function ChangeRatingDialog({
   evidence,
   proposedBy,
   history,
+  currentReason,
+  currentAt,
   levels,
   onClose,
 }: {
@@ -39,6 +41,8 @@ export function ChangeRatingDialog({
   evidence: string | null;
   proposedBy: string;
   history: HistoryEntry[];
+  currentReason: string | null;
+  currentAt: string;
   levels: LevelOption[];
   onClose: () => void;
 }) {
@@ -67,15 +71,6 @@ export function ChangeRatingDialog({
       return () => clearTimeout(t);
     }
   }, [state.ok, onClose]);
-
-  const current = levels.find((l) => l.id === currentLevelId);
-  const next = levels.find((l) => l.id === selected);
-  const direction =
-    current && next && next.ordinal !== current.ordinal
-      ? next.ordinal > current.ordinal
-        ? "up"
-        : "down"
-      : null;
 
   const unchanged = selected === currentLevelId;
   const reasonTooShort = reason.trim().length < 10;
@@ -113,10 +108,16 @@ export function ChangeRatingDialog({
             <ol className="history-list">
               {history.map((h, i) => (
                 <li key={i}>
-                  <strong>{h.levelLabel}</strong> · {h.changedBy}
-                  {h.reason && <span className="reason">“{h.reason}”</span>}
+                  <strong>{h.levelLabel}</strong> · {h.changedBy}{" "}
+                  <span className="when">{formatDate(h.at)}</span>
+                  {h.reason && <span className="reason">“{unquote(h.reason)}”</span>}
                 </li>
               ))}
+              <li>
+                <strong>{currentLevelLabel}</strong> · {proposedBy} · current{" "}
+                <span className="when">{formatDate(currentAt)}</span>
+                {currentReason && <span className="reason">“{unquote(currentReason)}”</span>}
+              </li>
             </ol>
           </details>
         )}
@@ -138,12 +139,6 @@ export function ChangeRatingDialog({
             ))}
           </select>
         </label>
-
-        {direction && (
-          <p className="note">
-            Moving {currentLevelLabel} → <strong>{next!.label}</strong>, a step {direction}.
-          </p>
-        )}
 
         <label className="field">
           <span>

@@ -40,8 +40,16 @@ export interface PersonRow {
 
 const THIN_EVIDENCE = 40;
 
+/**
+ * Reasons are displayed in quotes. Strip any the author already typed, so a
+ * pasted quotation does not render as ““like this””.
+ */
+export function unquote(text: string) {
+  return text.trim().replace(/^["“”']+|["“”']+$/g, "").trim();
+}
+
 /** Dates are absolute, not relative: "3 days ago" is useless in an audit trail. */
-function formatDate(iso: string) {
+export function formatDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
     day: "numeric",
     month: "short",
@@ -136,7 +144,7 @@ export function RatingRow({
               {person.currentReason && (
                 <div className="current-reason">
                   <p className="kicker">Reason for the current rating</p>
-                  <p>{person.currentReason}</p>
+                  <p>{unquote(person.currentReason)}</p>
                 </div>
               )}
 
@@ -146,14 +154,14 @@ export function RatingRow({
                     <li key={i}>
                       <strong>{h.levelLabel}</strong> · {h.changedBy}{" "}
                       <span className="when">{formatDate(h.at)}</span>
-                      {h.reason && <span className="reason">“{h.reason}”</span>}
+                      {h.reason && <span className="reason">“{unquote(h.reason)}”</span>}
                     </li>
                   ))}
                   <li>
                     <strong>{person.currentLevelLabel}</strong> · {person.proposedBy} · current{" "}
                     <span className="when">{formatDate(person.currentAt)}</span>
                     {person.currentReason && (
-                      <span className="reason">“{person.currentReason}”</span>
+                      <span className="reason">“{unquote(person.currentReason)}”</span>
                     )}
                   </li>
                 </ol>
@@ -177,6 +185,8 @@ export function RatingRow({
           evidence={person.evidence}
           proposedBy={person.proposedBy}
           history={person.history}
+          currentReason={person.currentReason}
+          currentAt={person.currentAt}
           levels={levels}
           onClose={() => setDialogOpen(false)}
         />
