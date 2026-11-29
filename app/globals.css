@@ -42,8 +42,13 @@
   color-scheme: light;
 }
 
+/*
+ * Dark theme. Applied either by system preference or by an explicit
+ * data-theme="dark", and suppressed by data-theme="light" so the toggle can
+ * override the system in both directions.
+ */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #16261d;
     --band: #1c2f24;
     --surface: #1f3528;
@@ -61,6 +66,25 @@
 
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #16261d;
+  --band: #1c2f24;
+  --surface: #1f3528;
+  --ink: var(--lime-100);
+  --body: #e3fdcbe6;
+  --muted: #e3fdcb99;
+  --line: #e3fdcb26;
+  --line-faint: #e3fdcb14;
+  --accent: var(--lime-100);
+  --track: #2b4436;
+  --fill: #5e8c6e;
+  --hot: var(--lime-100);
+  --destructive: #ff8a8a;
+  --destructive-bg: #3a1f1f;
+
+  color-scheme: dark;
 }
 
 * {
@@ -631,6 +655,18 @@ button.ghost {
   border: 1px solid color-mix(in srgb, var(--lime-100) 50%, transparent);
   padding: 6px 14px;
   font-size: 13px;
+}
+
+/* Ghost buttons are drawn for the dark topbar. On a light page they need
+   the page's own ink, or they vanish. */
+.toggle-on-light button.ghost {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.toggle-on-light button.ghost:hover {
+  background: var(--band);
+  color: var(--ink);
 }
 
 button.ghost:hover {

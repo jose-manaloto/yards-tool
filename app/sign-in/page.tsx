@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { prisma } from "@/lib/db";
 import { signInAction } from "../actions";
 import { Logo } from "../components/logo";
+import { ThemeToggle } from "../components/theme-toggle";
 
 export const instant = false;
 
@@ -22,9 +23,14 @@ export default async function SignIn() {
   return (
     <main className="wrap page" style={{ maxWidth: 560 }}>
       <section style={{ display: "grid", gap: 10 }}>
-        <span style={{ color: "var(--ink)" }}>
-          <Logo size={30} />
-        </span>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ color: "var(--ink)" }}>
+            <Logo size={30} />
+          </span>
+          <span className="toggle-on-light">
+            <ThemeToggle />
+          </span>
+        </div>
         <h1>Sign in</h1>
       </section>
 

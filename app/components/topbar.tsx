@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signOutAction } from "../actions";
 import { Logo } from "./logo";
+import { ThemeToggle } from "./theme-toggle";
 
 export function Topbar({
   name,
@@ -21,11 +22,14 @@ export function Topbar({
             {teamName ? ` · ${teamName}` : ""} · {role === "HR_ADMIN" ? "HR admin" : "Member"}
           </span>
         </Link>
-        <form action={signOutAction}>
-          <button type="submit" className="ghost">
-            Switch person
-          </button>
-        </form>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <ThemeToggle />
+          <form action={signOutAction}>
+            <button type="submit" className="ghost">
+              Switch person
+            </button>
+          </form>
+        </div>
       </div>
     </header>
   );
