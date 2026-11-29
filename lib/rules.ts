@@ -66,7 +66,13 @@ export interface FlagResult {
  * Suppressed groups expose no numbers at all. `reason` explains which rule hid
  * them so the UI can say why rather than silently rendering nothing.
  */
-export type SuppressionReason = "BELOW_MIN_SIZE" | "SIBLING_RESIDUAL";
+export type SuppressionReason =
+  /** Fewer than minGroupSize people. */
+  | "BELOW_MIN_SIZE"
+  /** Hidden so a suppressed sibling cannot be derived by subtraction. */
+  | "SIBLING_RESIDUAL"
+  /** Hidden so the suppressed groups beneath it cannot be derived. */
+  | "CHILD_RESIDUAL";
 
 export interface VisibleDistribution {
   suppressed: false;
@@ -213,4 +219,50 @@ export function applySuppression(
       ? { suppressed: true as const, nodeId: d.nodeId, reason, minGroupSize }
       : { suppressed: false as const, distribution: d };
   });
+}
+
+/**
+ * Whether a parent may publish its own roll-up.
+ *
+ * Suppressing a child is not enough on its own. If the parent's total is
+ * visible, a reader can subtract the parent's direct members and every visible
+ * child, and whatever remains belongs to the hidden children. With one hidden
+ * child that residual *is* its headcount, exactly. With a handful it is a
+ * narrow range.
+ *
+ * So the parent total is withheld unless the residual is spread over enough
+ * hidden groups to be uninformative, or is large enough that knowing it tells
+ * you nothing about any individual.
+ */
+export function canPublishParentTotal({
+  parentHeadcount,
+  ownHeadcount,
+  childDistributions,
+  suppressedChildIds,
+  minGroupSize = MIN_GROUP_SIZE,
+}: {
+  /** Roll-up over the parent and all descendants. */
+  parentHeadcount: number;
+  /** People reporting directly to the parent, excluding children. */
+  ownHeadcount: number;
+  childDistributions: readonly Distribution[];
+  suppressedChildIds: ReadonlySet<string>;
+  minGroupSize?: number;
+}): boolean {
+  const hidden = childDistributions.filter((d) => suppressedChildIds.has(d.nodeId));
+  if (hidden.length === 0) return true;
+
+  const visibleTotal = childDistributions
+    .filter((d) => !suppressedChildIds.has(d.nodeId))
+    .reduce((sum, d) => sum + d.headcount, 0);
+
+  // What a reader can attribute to the hidden groups by subtraction.
+  const residual = parentHeadcount - ownHeadcount - visibleTotal;
+
+  // A residual of at least minGroupSize is itself a group large enough that it
+  // would not be suppressed on its own, so publishing it identifies nobody.
+  // Below that, the residual is small enough to pin down the hidden groups
+  // however many of them there are: with one it is exact, and with two the
+  // only splits available are a handful of near-identical pairs.
+  return residual >= minGroupSize;
 }

@@ -68,6 +68,11 @@ export function CalibrationView({ view, navRoot }: { view: View; navRoot: View }
                 {pct(view.root.distribution.exceedingPlusShare)} rated Exceeding or above, against a{" "}
                 {thresholdPct} guide.
               </p>
+            ) : view.root.withheldReason === "CHILD_RESIDUAL" ? (
+              <p className="lede">
+                The {kindLabel} total is not shown, because the groups inside it are small enough
+                that subtracting from it would give them away.
+              </p>
             ) : (
               <p className="lede">
                 Showing only what you lead. The {kindLabel} roll-up covers people outside your line,

@@ -8,8 +8,10 @@ import {
 } from "./authz";
 import {
   applySuppression,
+  canPublishParentTotal,
   computeDistribution,
   evaluateFlag,
+  MIN_GROUP_SIZE,
   rollUp,
   type CountedRating,
   type LevelKey,
@@ -107,7 +109,40 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
 
     return siblings
       .map((sibling, i) => {
-        const v = visibility[i];
+        let v = visibility[i];
+        const children = buildLevel(childrenOf(sibling.id));
+
+        // A node may survive sibling suppression and still have to be hidden,
+        // because publishing its roll-up would give away the children hidden
+        // beneath it. Checked after the subtree is built, since it depends on
+        // which of those children ended up suppressed.
+        if (!v.suppressed && children.length > 0) {
+          const childDistributions = children.map((c) =>
+            c.view.suppressed
+              ? computeDistribution(c.id, byNode.get(c.id) ?? [])
+              : c.view.distribution,
+          );
+          const suppressedChildIds = new Set(
+            children.filter((c) => c.view.suppressed).map((c) => c.id),
+          );
+
+          if (
+            !canPublishParentTotal({
+              parentHeadcount: v.distribution.headcount,
+              ownHeadcount: byNode.get(sibling.id)?.length ?? 0,
+              childDistributions,
+              suppressedChildIds,
+            })
+          ) {
+            v = {
+              suppressed: true as const,
+              nodeId: sibling.id,
+              reason: "CHILD_RESIDUAL",
+              minGroupSize: MIN_GROUP_SIZE,
+            };
+          }
+        }
+
         return {
           id: sibling.id,
           name: names.get(sibling.id) ?? "Unknown",
@@ -115,14 +150,32 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
           view: v,
           flag: v.suppressed ? null : evaluateFlag(v.distribution),
           ownHeadcount: v.suppressed ? null : (byNode.get(sibling.id)?.length ?? 0),
-          children: buildLevel(childrenOf(sibling.id)),
+          children,
         };
       })
       .filter((t) => canViewTeamAggregate(viewer, t.id, graph) || t.children.length > 0);
   }
 
   const rootDistribution = rollUp(rootTeamId, nodes, byNode);
-  const canSeeRootTotals = canViewTeamAggregate(viewer, rootTeamId, graph);
+  const children = buildLevel(childrenOf(rootTeamId));
+
+  // The root is subject to the same rule as any other node: it may not publish
+  // a total that gives away the groups hidden beneath it.
+  const rootChildDistributions = children.map((c) =>
+    c.view.suppressed ? computeDistribution(c.id, byNode.get(c.id) ?? []) : c.view.distribution,
+  );
+  const rootTotalIsSafe =
+    children.length === 0 ||
+    canPublishParentTotal({
+      parentHeadcount: rootDistribution.headcount,
+      ownHeadcount: byNode.get(rootTeamId)?.length ?? 0,
+      childDistributions: rootChildDistributions,
+      suppressedChildIds: new Set(children.filter((c) => c.view.suppressed).map((c) => c.id)),
+    });
+
+  // Withheld unless entitled: a roll-up covering people outside the viewer's
+  // line would let them subtract their way to the rest.
+  const canSeeRootTotals = canViewTeamAggregate(viewer, rootTeamId, graph) && rootTotalIsSafe;
 
   return {
     cycle,
@@ -130,18 +183,22 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
       id: root.id,
       name: root.name,
       kind: root.kind,
-      // Withheld unless entitled: a roll-up covering people outside the
-      // viewer's line would let them subtract their way to the rest.
       distribution: canSeeRootTotals ? rootDistribution : null,
       flag: canSeeRootTotals ? evaluateFlag(rootDistribution) : null,
       ownHeadcount: canSeeRootTotals ? (byNode.get(rootTeamId)?.length ?? 0) : null,
+      /** Distinguishes "not yours to see" from "hidden to protect a small group". */
+      withheldReason: !canViewTeamAggregate(viewer, rootTeamId, graph)
+        ? ("NOT_ENTITLED" as const)
+        : rootTotalIsSafe
+          ? null
+          : ("CHILD_RESIDUAL" as const),
     },
     ancestry: ancestryOf(root.id, nodes).map((id) => ({
       id,
       name: names.get(id) ?? "Unknown",
       kind: kindById.get(id) ?? "TEAM",
     })),
-    children: buildLevel(childrenOf(rootTeamId)),
+    children,
   };
 }
 

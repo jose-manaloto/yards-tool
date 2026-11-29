@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   applySuppression,
+  canPublishParentTotal,
   computeDistribution,
   descendantsOf,
   evaluateFlag,
@@ -143,6 +144,92 @@ test("two small siblings stay suppressed and are not merged", () => {
     computeDistribution("b", ratings({ STRONG: 2 }, "b")),
   ]);
   assert.equal(result.every((r) => r.suppressed), true);
+});
+
+// --- parent totals must not give away the children hidden beneath them ---
+
+test("a parent with no hidden children may publish its total", () => {
+  const children = [
+    computeDistribution("a", ratings({ STRONG: 6 }, "a")),
+    computeDistribution("b", ratings({ STRONG: 7 }, "b")),
+  ];
+  assert.equal(
+    canPublishParentTotal({
+      parentHeadcount: 15,
+      ownHeadcount: 2,
+      childDistributions: children,
+      suppressedChildIds: new Set(),
+    }),
+    true,
+  );
+});
+
+test("a parent with one hidden child must withhold its total", () => {
+  // 10 total, 2 direct, 5 visible -> the hidden group is exactly 3.
+  const children = [
+    computeDistribution("big", ratings({ STRONG: 5 }, "b")),
+    computeDistribution("small", ratings({ STRONG: 3 }, "s")),
+  ];
+  assert.equal(
+    canPublishParentTotal({
+      parentHeadcount: 10,
+      ownHeadcount: 2,
+      childDistributions: children,
+      suppressedChildIds: new Set(["small"]),
+    }),
+    false,
+  );
+});
+
+test("the Platform case: 7 people, 2 direct, two hidden squads totalling 5", () => {
+  // Residual is 5, which is itself minGroupSize, so publishing the total
+  // reveals nothing a group of that size would not already reveal.
+  const children = [
+    computeDistribution("infra", ratings({ STRONG: 3 }, "i")),
+    computeDistribution("data", ratings({ STRONG: 2 }, "d")),
+  ];
+  assert.equal(
+    canPublishParentTotal({
+      parentHeadcount: 7,
+      ownHeadcount: 2,
+      childDistributions: children,
+      suppressedChildIds: new Set(["infra", "data"]),
+    }),
+    true,
+  );
+});
+
+test("a tiny residual across two hidden children still withholds the total", () => {
+  // Residual of 3 over two groups leaves only 2/1 — too narrow.
+  const children = [
+    computeDistribution("x", ratings({ STRONG: 2 }, "x")),
+    computeDistribution("y", ratings({ STRONG: 1 }, "y")),
+  ];
+  assert.equal(
+    canPublishParentTotal({
+      parentHeadcount: 5,
+      ownHeadcount: 2,
+      childDistributions: children,
+      suppressedChildIds: new Set(["x", "y"]),
+    }),
+    false,
+  );
+});
+
+test("a large residual is publishable however many groups it covers", () => {
+  const children = [
+    computeDistribution("x", ratings({ STRONG: 4 }, "x")),
+    computeDistribution("y", ratings({ STRONG: 4 }, "y")),
+  ];
+  assert.equal(
+    canPublishParentTotal({
+      parentHeadcount: 20,
+      ownHeadcount: 2,
+      childDistributions: children,
+      suppressedChildIds: new Set(["x", "y"]),
+    }),
+    true,
+  );
 });
 
 test("an only child below the minimum is suppressed without cascading", () => {

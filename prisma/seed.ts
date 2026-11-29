@@ -66,25 +66,8 @@ const TEAMS: TeamSpec[] = [
     name: "Platform",
     leadFirst: "Tomas",
     leadLast: "Ngata",
-    // Platform has grown and split into squads. Its own direct members plus the
-    // squads beneath it roll up to 2 of 7 = 29%.
-    members: ["EXCEEDING", "STRONG"],
-    subTeams: [
-      {
-        key: "platform-infra",
-        name: "Infrastructure squad",
-        leadFirst: "Rina",
-        leadLast: "Kelleher",
-        members: ["EXCEEDING", "STRONG", "DEVELOPING"],
-      },
-      {
-        key: "platform-data",
-        name: "Data squad",
-        leadFirst: "Otis",
-        leadLast: "Brand",
-        members: ["STRONG", "DEVELOPING"],
-      },
-    ],
+    // 2 of 7 = 29%
+    members: ["EXCEEDING", "EXCEEDING", "STRONG", "STRONG", "STRONG", "DEVELOPING", "DEVELOPING"],
   },
   {
     key: "design",

@@ -22,7 +22,9 @@ export function TeamCard({ team, cycleName }: { team: TeamNodeView; cycleName: s
         <span className="meta">
           {team.view.reason === "BELOW_MIN_SIZE"
             ? `Under ${team.view.minGroupSize} people`
-            : "Hidden so a smaller team cannot be worked out"}
+            : team.view.reason === "CHILD_RESIDUAL"
+              ? "Hidden so the small groups inside it cannot be worked out"
+              : "Hidden so a smaller team cannot be worked out"}
         </span>
       </article>
     );
