@@ -49,13 +49,13 @@ the viewer was identified.
 
 **Authorisation is real**, and derived from the org tree rather than a role
 column, so a reorg updates permissions without a data migration. The only
-explicit role is `HR_ADMIN`.
+explicit role is `PEOPLE_ADMIN` (People Ecosystem).
 
 | Action | Who |
 | --- | --- |
-| See a person's rating and evidence | the person, anyone in their reporting line, anyone leading their team or a team above it, HR admin |
-| Change a person's rating | the same, except never yourself — not even as HR admin |
-| See a team's aggregate | whoever leads that team or a team above it, HR admin |
+| See a person's rating and evidence | the person, anyone in their reporting line, anyone leading their team or a team above it, People Ecosystem |
+| Change a person's rating | the same, except never yourself — not even as People Ecosystem |
+| See a team's aggregate | whoever leads that team or a team above it, People Ecosystem |
 
 Membership is deliberately not enough to see your own team's aggregate. A
 distribution over a small group is close to individual data, and allowing it
@@ -67,8 +67,9 @@ because the teams they cannot see would be recoverable by subtraction.
 
 ## MCP
 
-`POST /api/mcp` exposes three read-only tools to an agent:
-`get_department_view`, `get_team_ratings`, `get_rating_history`.
+`POST /api/mcp` exposes four read-only tools to an agent:
+`get_department_view`, `get_team_ratings`, `get_rating_history`, and
+`decline_rating_recommendation`.
 
 The agent is just another caller. Every tool goes through the same
 `lib/calibration.ts` choke point as the web UI, so it sees exactly what the
@@ -85,6 +86,16 @@ Withheld from the agent by construction:
   in a calibration session needs it
 - **writes** — every tool is `readOnlyHint`. The agent cannot propose or change
   a rating.
+
+An agent acting for a leader will eventually be asked who to rate lower. Server
+instructions alone are weak against that, so there are three layers: the
+instructions say it, every tool response repeats the boundary beside its data,
+and `decline_rating_recommendation` makes refusing something the agent *does* —
+with our wording, and visible in the transcript so it can be audited.
+
+The layer that matters most is structural: the tools return nothing that could
+support a recommendation. No rankings, no self-assessments, no suppressed
+groups, no writes.
 
 Mint a token for testing:
 
@@ -111,6 +122,15 @@ npm run db:seed:local
 npm run dev
 ```
 
+## Continuous integration
+
+Every push and pull request runs the full suite against a Postgres service
+container, not Neon: the constraint tests write rows, and a shared database
+would make them order-dependent and leave debris behind on failure.
+
+Build runs before typecheck, because it generates the Prisma client and Next's
+route types — neither is committed, and tsc needs both.
+
 ## Tests
 
 ```bash
@@ -120,19 +140,47 @@ npm run test:mcp # agent sees exactly what its viewer may see (needs the app run
 npm run test:all
 ```
 
+## Flag rules
+
+Flagging is a list of rules, not a pair of hardcoded branches, so a moved
+threshold or a third rule is a change to an array:
+
+| Rule | Fires when |
+| --- | --- |
+| `EXCEEDING_PLUS_OVER_THRESHOLD` | more than 40% rated Exceeding or above |
+| `BELOW_OVER_THRESHOLD` | more than 60% rated Below |
+
+Only the lowest level counts toward the second — a team of new starters rated
+Developing is not the same as a team rated Below. Both say the same thing in
+opposite directions: a group whose ratings cluster hard at one end is worth a
+conversation. Neither says any individual rating is wrong.
+
+## The assistant
+
+Mocked, with no model call. Every sentence is assembled from the distribution
+the rules engine already computed and the evidence managers already wrote, so
+it cannot invent anything. It goes through the same entitlement checks as every
+other read, refuses groups under five, and withholds the parent comparison when
+the parent itself is withheld.
+
+Questions asking who to rate lower, who is weakest, how to rank people, or
+anything about self-assessments are refused with an explanation and an offer of
+what it can show instead.
+
 ## Seeded scenario
 
-Matches the brief:
+The first four teams match the brief. Growth is added to demonstrate the
+second rule.
 
-| Team | People | Exceeding+ | Status |
-| --- | --- | --- | --- |
-| Product | 8 | 50% | Flagged (guide is 40%) |
-| Platform | 7 | 29% | Within guide |
-| Design | 6 | 33% | Within guide |
-| Research | 3 | — | Hidden, under 5 |
+| Team | People | Status |
+| --- | --- | --- |
+| Product | 8 | Flagged — 50% Exceeding+, guide is 40% |
+| Platform | 7 | Within guide — 29% |
+| Design | 6 | Within guide — 33% |
+| Growth | 6 | Flagged — 67% Below, guide is 60% |
+| Research | 3 | Hidden, under 5 |
 
-The department rolls up to 38% — within guide even though a child team is
-flagged. One Product rating has been through a calibration session
-(Strong → Exceeding, with a written reason) so the history view has real data.
+One Product rating has been through a calibration session (Strong → Exceeding,
+with a written reason) so the history view has real data.
 
 All people and ratings are invented.
