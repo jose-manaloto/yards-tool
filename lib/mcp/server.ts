@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Viewer } from "../authz";
 import { checkRefusal } from "../assistant";
+import { listSignInOptions, signInByEmployeeId } from "./sign-in";
 import {
   AccessDeniedError,
   loadDepartmentView,
@@ -52,12 +53,31 @@ function withBoundary(data: Record<string, unknown>): Record<string, unknown> {
   return { ...data, _usage: USAGE_BOUNDARY };
 }
 
+/**
+ * Thrown when a data tool is called before the agent has signed in. The agent
+ * holds no identity of its own: without a viewer there is nothing to scope a
+ * query to, so refusing is the only safe answer.
+ */
+class NotSignedInError extends Error {
+  constructor() {
+    super(
+      "Not signed in. Call list_people to see who you can act as, then sign_in_as. Every tool is scoped to that person's access.",
+    );
+    this.name = "NotSignedInError";
+  }
+}
+
+function requireViewer(viewer: Viewer | null): Viewer {
+  if (!viewer) throw new NotSignedInError();
+  return viewer;
+}
+
 async function toolResult(operation: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
     const text = JSON.stringify(await operation());
     return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
   } catch (error) {
-    if (error instanceof AccessDeniedError) {
+    if (error instanceof AccessDeniedError || error instanceof NotSignedInError) {
       return { isError: true, content: [{ type: "text", text: error.message }] };
     }
     console.error("MCP calibration operation failed.", error);
@@ -93,13 +113,17 @@ function serialiseTeam(t: TeamNodeView): Record<string, unknown> {
   };
 }
 
-export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
+export function createCalibrationMcpServer({ viewer }: { viewer: Viewer | null }) {
   const server = new McpServer(
     { name: "yards-calibration", version: "0.1.0" },
     {
       instructions: [
-        "Helps a leader prepare for a calibration session. You are acting on behalf of",
-        "a named person and can only see what they can see.",
+        "Helps a leader prepare for a calibration session. You act on behalf of a",
+        "named person and can only see what they can see.",
+        "",
+        "If you have no identity yet, call list_people and then sign_in_as. The",
+        "server mints the token; you cannot construct one. Choosing who to act as",
+        "grants nothing extra — you get exactly that person's access.",
         "",
         "You may: summarise how a group compares to its parent, state which rule was",
         "triggered and by how much, surface the evidence already written by managers,",
@@ -125,6 +149,68 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     },
   );
 
+  /**
+   * Sign-in, for the demo.
+   *
+   * The agent asks to act as someone and the *server* mints the token — it is
+   * never constructed client-side. That is the same property real OAuth gives
+   * you (the client receives a token it did not forge), with the consent step
+   * stubbed out.
+   *
+   * Choosing an identity grants nothing: whoever is picked, the agent gets
+   * exactly that person's access and no more. The sign-in is a convenience for
+   * demonstrating the permissions model, not a hole in it.
+   */
+  server.registerTool(
+    "list_people",
+    {
+      title: "List people you can act as",
+      description:
+        "Demo only. Lists the people available to sign in as, with what each can see. Call sign_in_as next.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    async () =>
+      toolResult(async () => ({
+        note: "Demo sign-in. In production an agent would arrive holding an OAuth token bound to one person.",
+        people: await listSignInOptions(),
+        next: "Call sign_in_as with one of the employeeId values, then pass the returned actAsToken as the x-act-as header on this connection.",
+      })),
+  );
+
+  server.registerTool(
+    "sign_in_as",
+    {
+      title: "Sign in as a person",
+      description:
+        "Demo only. Returns a signed token for acting as this person. The token is minted by the server, not constructed by you. Every subsequent tool is scoped to exactly what this person may see.",
+      inputSchema: {
+        employeeId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(32)
+          .describe("From list_people, for example E0001."),
+        role: z
+          .enum(["MEMBER", "PEOPLE_ADMIN"])
+          .default("MEMBER")
+          .describe(
+            "PEOPLE_ADMIN is the explicit grant that sees everyone; MEMBER derives access from the org tree.",
+          ),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ employeeId, role }) =>
+      toolResult(async () => {
+        const signedIn = await signInByEmployeeId(employeeId, role);
+        return {
+          ...signedIn,
+          howToUse:
+            "Set this as the x-act-as header on the MCP connection and reconnect. Without it, data tools refuse.",
+        };
+      }),
+  );
+
   server.registerTool(
     "get_department_view",
     {
@@ -139,7 +225,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     },
     async ({ cycleName, departmentName }) =>
       toolResult(async () => {
-        const view = await loadDepartmentView(viewer, cycleName, departmentName);
+        const view = await loadDepartmentView(requireViewer(viewer), cycleName, departmentName);
         return withBoundary({
           cycle: view.cycle.name,
           department: view.root.name,
@@ -165,7 +251,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     },
     async ({ cycleName, teamId }) =>
       toolResult(async () => {
-        const { ratings, withheldCount } = await loadTeamRatings(viewer, cycleName, teamId);
+        const { ratings, withheldCount } = await loadTeamRatings(requireViewer(viewer), cycleName, teamId);
         return withBoundary({
           withheldCount,
           ratings: ratings.map((r) => ({
@@ -189,7 +275,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer }) {
     },
     async ({ cycleName, personId }) =>
       toolResult(async () => {
-        const { chain } = await loadRatingHistory(viewer, cycleName, personId);
+        const { chain } = await loadRatingHistory(requireViewer(viewer), cycleName, personId);
         return withBoundary({
           changes: chain.map((r) => ({
             level: r.level.label,

@@ -41,15 +41,14 @@ async function handleRequest(request: Request) {
     });
   }
 
-  // The signed viewer cookie value, passed as a header. The agent cannot forge
-  // one: it is HMAC-signed with DEMO_SESSION_SECRET.
+  // The signed viewer token, passed as a header. The agent cannot forge one:
+  // it is HMAC-signed with DEMO_SESSION_SECRET.
+  //
+  // Optional, because an agent may not have one yet. Without it the server
+  // exposes only the sign-in tools, and every data tool refuses — the same
+  // shape as an OAuth client before it has a token, with the consent step
+  // stubbed out for the demo.
   const viewer = decodeViewer(request.headers.get("x-act-as") ?? undefined);
-  if (!viewer) {
-    return errorResponse(
-      400,
-      "An x-act-as header with a signed viewer token is required. The agent must act as a specific person.",
-    );
-  }
 
   if (request.method !== "POST") {
     return errorResponse(405, "This stateless MCP endpoint supports POST requests only.", {

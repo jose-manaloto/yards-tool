@@ -58,12 +58,15 @@ function str(value: unknown): string {
   return value as string;
 }
 
-async function connect(token: string) {
+async function connect(token?: string) {
   const client = new Client({ name: "test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${BASE}/api/mcp`), {
       requestInit: {
-        headers: { authorization: `Bearer ${TOKEN}`, "x-act-as": token },
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          ...(token ? { "x-act-as": token } : {}),
+        },
       },
     }),
   );
@@ -98,6 +101,8 @@ test("an agent can list the calibration tools", async () => {
     "get_department_view",
     "get_rating_history",
     "get_team_ratings",
+    "list_people",
+    "sign_in_as",
   ]);
   // Every tool is read-only: the agent cannot change a rating.
   assert.equal(
@@ -292,5 +297,73 @@ test("no tool can write a rating", async () => {
     true,
     "every tool must be read-only",
   );
+  await client.close();
+});
+
+// --- demo sign-in: the server mints the identity, the agent never forges it ---
+
+test("without an identity, data tools refuse", async () => {
+  const client = await connect();
+  const result = await client.callTool({
+    name: "get_department_view",
+    arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
+  });
+  assert.equal(result.isError, true);
+  assert.match(str((result.content as Json[])[0].text), /not signed in/i);
+  await client.close();
+});
+
+test("list_people offers distinct rungs of the access rules", async () => {
+  const client = await connect();
+  const people = structured(
+    await client.callTool({ name: "list_people", arguments: {} }),
+  ).people as Json[];
+
+  assert.ok(people.length >= 4, "enough viewers to show the rules differ");
+  // Every option explains what that person can see, or the list teaches nothing.
+  assert.ok(people.every((p) => str(p.access).length > 20));
+  assert.ok(
+    people.some((p) => str(p.access).toLowerCase().includes("people ecosystem")),
+    "the explicit grant is one of the options",
+  );
+  await client.close();
+});
+
+test("sign_in_as returns a usable token scoped to that person", async () => {
+  const unauth = await connect();
+  const people = structured(
+    await unauth.callTool({ name: "list_people", arguments: {} }),
+  ).people as Json[];
+  const mara = people.find((p) => str(p.name).startsWith("Mara"));
+  assert.ok(mara, "Mara should be offered");
+
+  const signedIn = structured(
+    await unauth.callTool({
+      name: "sign_in_as",
+      arguments: { employeeId: str(mara.employeeId), role: "MEMBER" },
+    }),
+  );
+  await unauth.close();
+
+  // The minted token grants Mara's access and no more: one team, no roll-up.
+  const client = await connect(str(signedIn.actAsToken));
+  const data = structured(
+    await client.callTool({
+      name: "get_department_view",
+      arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
+    }),
+  );
+  assert.deepEqual((data.teams as Json[]).map((t) => t.name), ["Product"]);
+  assert.equal(data.departmentHeadcount, null);
+  await client.close();
+});
+
+test("signing in as an unknown person fails rather than inventing one", async () => {
+  const client = await connect();
+  const result = await client.callTool({
+    name: "sign_in_as",
+    arguments: { employeeId: "E9999", role: "MEMBER" },
+  });
+  assert.equal(result.isError, true);
   await client.close();
 });

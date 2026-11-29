@@ -79,6 +79,16 @@ Auth is a bearer token (`MCP_TOKEN`) plus an `x-act-as` header carrying a signed
 viewer token. There is no ambient access: the agent always acts as a named
 person.
 
+An agent arriving without a viewer token can obtain one: `list_people` shows
+who it may act as and what each can see, and `sign_in_as` returns a token for
+one of them. The **server** mints it — the agent has no access to the signing
+secret and cannot construct one. That is the property real OAuth gives you,
+with the consent step stubbed out for the demo.
+
+Choosing an identity grants nothing. Whoever is picked, the agent gets exactly
+that person's access; the permissions layer does not know the caller is a
+model. Until it signs in, every data tool refuses.
+
 Withheld from the agent by construction:
 
 - **self-assessments** — the gap between how someone rates themselves and how
