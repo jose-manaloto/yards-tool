@@ -113,14 +113,23 @@ export function CalibrationView({
                   tile reports this team's own status rather than a zero that
                   contradicts the headline. */}
               {view.children.length === 0 ? (
-                <div className="stat">
-                  <b>{view.root.flag?.flagged ? "Yes" : "No"}</b>
-                  <span>
-                    {view.root.flag?.flagged
-                      ? "flagged for discussion"
-                      : "not flagged — within guide"}
-                  </span>
-                </div>
+                view.root.flag ? (
+                  <div className="stat">
+                    <b>{view.root.flag.flagged ? "Yes" : "No"}</b>
+                    <span>
+                      {view.root.flag.flagged
+                        ? "flagged for discussion"
+                        : "not flagged — within guide"}
+                    </span>
+                  </div>
+                ) : (
+                  // A team lead does not get told their own team is flagged,
+                  // so the third tile reports evidence instead of status.
+                  <div className="stat">
+                    <b>{view.root.distribution.counts.find((c) => c.level.key === "STRONG")?.count ?? 0}</b>
+                    <span>rated Strong</span>
+                  </div>
+                )
               ) : (
                 <div className="stat">
                   <b>{flaggedCount}</b>

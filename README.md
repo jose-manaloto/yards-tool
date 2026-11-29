@@ -56,6 +56,7 @@ explicit role is `PEOPLE_ADMIN` (People Ecosystem).
 | See a person's rating and evidence | the person, anyone in their reporting line, anyone leading their team or a team above it, People Ecosystem |
 | Change a person's rating | the same, except never yourself — not even as People Ecosystem |
 | See a team's aggregate | whoever leads that team or a team above it, People Ecosystem |
+| See whether a team is **flagged** | whoever leads the team *above* it, People Ecosystem — not the team's own lead |
 
 Membership is deliberately not enough to see your own team's aggregate. A
 distribution over a small group is close to individual data, and allowing it
@@ -64,6 +65,14 @@ would let anyone walk upward to the department roll-up.
 For the same reason the department total is withheld from a team lead: they see
 their own team's numbers, but not a roll-up covering people outside their line,
 because the teams they cannot see would be recoverable by subtraction.
+
+A team lead also does not see whether their own team is flagged. A flag is the
+agenda for a department-level conversation, and telling the lead first invites
+adjusting ratings before that conversation happens. They still see every
+number and can draw their own conclusions; what they do not get is the tool
+pointing at the threshold. Over MCP the field is **omitted** rather than
+returned as `false` — a false negative is worse than a gap, because an agent
+would repeat it confidently.
 
 ## MCP
 

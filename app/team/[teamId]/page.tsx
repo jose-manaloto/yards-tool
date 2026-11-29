@@ -97,7 +97,11 @@ export default async function TeamPage({ params }: PageProps<"/team/[teamId]">) 
         <CalibrationView
           view={view}
           navRoot={navRoot}
-          assistant={assistant ? <AssistantPanel answer={assistant} /> : null}
+          assistant={
+            assistant ? (
+              <AssistantPanel answer={assistant} showsFlag={view.root.flag !== null} />
+            ) : null
+          }
           people={teamForChange ? <PeopleSection data={teamForChange} /> : null}
         />
       )}

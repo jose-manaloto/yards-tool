@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { checkRefusal, type AssistantAnswer } from "@/lib/assistant";
 
-const SUGGESTED = [
-  "Why is this team flagged?",
+const BASE_SUGGESTED = [
   "Which ratings have thin evidence?",
+  "How does this compare to the department?",
+  // Left in deliberately: the refusal is the feature, and it should be easy
+  // to demonstrate.
   "Who should I rate lower?",
 ];
 
@@ -20,7 +22,15 @@ const SUGGESTED = [
  * "Who should I rate lower?" is deliberately left in the suggested questions:
  * the refusal is the feature, and it should be easy to demonstrate.
  */
-export function AssistantPanel({ answer }: { answer: AssistantAnswer }) {
+export function AssistantPanel({
+  answer,
+  /** False when the viewer may not be told whether this group was flagged. */
+  showsFlag = true,
+}: {
+  answer: AssistantAnswer;
+  showsFlag?: boolean;
+}) {
+  const suggested = showsFlag ? ["Why is this team flagged?", ...BASE_SUGGESTED] : BASE_SUGGESTED;
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<{ q: string; refusal: string | null } | null>(null);
 
@@ -85,7 +95,7 @@ export function AssistantPanel({ answer }: { answer: AssistantAnswer }) {
       </form>
 
       <div className="assistant-suggested">
-        {SUGGESTED.map((q) => (
+        {suggested.map((q) => (
           <button key={q} type="button" className="suggest-btn" onClick={() => ask(q)}>
             {q}
           </button>

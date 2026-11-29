@@ -128,6 +128,27 @@ export function canViewTeamAggregate(viewer: Viewer, teamId: string, graph: OrgG
   return leadsTeamOrAncestor(viewer.personId, teamId, graph);
 }
 
+/**
+ * Can the viewer see whether a group has been flagged?
+ *
+ * Narrower than seeing the distribution. A flag is the agenda for a
+ * department-level conversation, so it belongs to whoever runs that
+ * conversation — the leader *above* the group, not the group's own lead.
+ *
+ * A team lead still sees their own team's numbers and can draw their own
+ * conclusions; what they do not get is the tool telling them, before the
+ * session, that their team is on the list. That keeps the flag a prompt to
+ * talk rather than a target to pre-emptively manage.
+ */
+export function canViewTeamFlag(viewer: Viewer, teamId: string, graph: OrgGraph): boolean {
+  if (viewer.role === "PEOPLE_ADMIN") return true;
+
+  // Leading the team itself is not enough; the flag belongs to the level above.
+  const parentId = graph.teams.get(teamId)?.parentTeamId ?? null;
+  if (parentId === null) return false;
+  return leadsTeamOrAncestor(viewer.personId, parentId, graph);
+}
+
 /** Teams whose aggregate the viewer may see, from a candidate list. */
 export function visibleTeams(
   viewer: Viewer,

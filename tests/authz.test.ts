@@ -5,6 +5,7 @@ import {
   canChangePersonRating,
   canViewPersonRating,
   canViewTeamAggregate,
+  canViewTeamFlag,
   isInReportingLineOf,
   teamAncestry,
   type Viewer,
@@ -124,4 +125,35 @@ test("an ordinary member sees no aggregates at all, including their own team", (
   assert.equal(canViewTeamAggregate(member("ana"), "product", graph), false);
   assert.equal(canViewTeamAggregate(member("ana"), "dept", graph), false);
   assert.equal(canViewTeamAggregate(member("ana"), "company", graph), false);
+});
+
+// --- a flag is the agenda for the level above, not for the team itself ---
+
+test("a team lead does not see their own team's flag", () => {
+  // Mara can see Product's numbers, but not that the tool has flagged it:
+  // the flag is Belle's agenda item, and showing it to Mara first invites
+  // adjusting ratings before the conversation happens.
+  assert.equal(canViewTeamAggregate(member("mara"), "product", graph), true);
+  assert.equal(canViewTeamFlag(member("mara"), "product", graph), false);
+});
+
+test("the leader above the team does see its flag", () => {
+  assert.equal(canViewTeamFlag(member("belle"), "product", graph), true);
+  assert.equal(canViewTeamFlag(member("belle"), "platform", graph), true);
+});
+
+test("a leader of a sibling team sees no flag", () => {
+  assert.equal(canViewTeamFlag(member("tomas"), "product", graph), false);
+});
+
+test("an ordinary member sees no flag", () => {
+  assert.equal(canViewTeamFlag(member("ana"), "product", graph), false);
+});
+
+test("PEOPLE_ADMIN sees every flag", () => {
+  assert.equal(canViewTeamFlag(peopleAdmin, "product", graph), true);
+});
+
+test("nobody sees a flag on the root, which has no level above it", () => {
+  assert.equal(canViewTeamFlag(member("belle"), "company", graph), false);
 });

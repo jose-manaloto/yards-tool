@@ -4,6 +4,7 @@ import {
   canChangePersonRating,
   canViewPersonRating,
   canViewTeamAggregate,
+  canViewTeamFlag,
   type OrgGraph,
   type Viewer,
 } from "./authz";
@@ -149,7 +150,12 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
           name: names.get(sibling.id) ?? "Unknown",
           kind: kindById.get(sibling.id) ?? "TEAM",
           view: v,
-          flag: v.suppressed ? null : evaluateFlag(v.distribution),
+          // Withheld from the team's own lead: the flag is the agenda for the
+          // level above, and showing it first invites pre-emptive adjustment.
+          flag:
+            v.suppressed || !canViewTeamFlag(viewer, sibling.id, graph)
+              ? null
+              : evaluateFlag(v.distribution),
           ownHeadcount: v.suppressed ? null : (byNode.get(sibling.id)?.length ?? 0),
           children,
         };
@@ -191,7 +197,10 @@ export async function loadTeamTreeView(viewer: Viewer, cycleName: string, rootTe
       name: root.name,
       kind: root.kind,
       distribution: canSeeRootTotals ? rootDistribution : null,
-      flag: canSeeRootTotals ? evaluateFlag(rootDistribution) : null,
+      flag:
+        canSeeRootTotals && canViewTeamFlag(viewer, rootTeamId, graph)
+          ? evaluateFlag(rootDistribution)
+          : null,
       ownHeadcount: canSeeRootTotals ? (byNode.get(rootTeamId)?.length ?? 0) : null,
       /** Distinguishes "not yours to see" from "hidden to protect a small group". */
       withheldReason: !canViewTeamAggregate(viewer, rootTeamId, graph)
@@ -485,7 +494,9 @@ export async function loadAssistantBrief(viewer: Viewer, cycleName: string, team
     cycle,
     team,
     distribution,
-    flag: evaluateFlag(distribution),
+    // Same rule as the UI: the assistant does not tell a team lead their own
+    // team is flagged.
+    flag: canViewTeamFlag(viewer, teamId, graph) ? evaluateFlag(distribution) : null,
     parentName: parentVisible ? (names.get(parentId) ?? null) : null,
     parentComparison:
       parentDistribution && parentDistribution.headcount >= MIN_GROUP_SIZE

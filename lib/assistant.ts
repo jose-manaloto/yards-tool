@@ -26,7 +26,12 @@ export interface AssistantInput {
   teamName: string;
   parentName: string | null;
   distribution: Distribution;
-  flag: FlagResult;
+  /**
+   * Null when the viewer may not see whether this group was flagged — a team
+   * lead looking at their own team. The brief then describes the shape of the
+   * ratings without naming a guide or saying anything was crossed.
+   */
+  flag: FlagResult | null;
   /**
    * The parent's share for each rule, so the comparison can be drawn against
    * whichever rule fired. Null when the parent is withheld from this viewer.
@@ -92,9 +97,19 @@ export function summarise(input: AssistantInput): AssistantAnswer {
   const summary: string[] = [];
   const questions: string[] = [];
 
-  const triggered = flag.triggered[0];
+  const triggered = flag?.triggered[0];
 
-  if (!triggered) {
+  if (!flag) {
+    // No guide mentioned, and nothing about crossing one. Describing the
+    // spread is still useful preparation; implying a target is not.
+    const top = distribution.counts.filter((c) => c.level.isExceedingOrAbove);
+    const topCount = top.reduce((sum, c) => sum + c.count, 0);
+    summary.push(
+      `${teamName} has ${distribution.headcount} ${distribution.headcount === 1 ? "person" : "people"} rated this cycle: ${topCount} at Exceeding or above, ${distribution.headcount - topCount} below that.`,
+    );
+    questions.push(`What does each level look like on ${teamName} this cycle?`);
+    questions.push("Is the evidence written down strong enough to stand on its own?");
+  } else if (!triggered) {
     summary.push(
       `${teamName} is within the guides for this cycle: ${pct(distribution.exceedingPlusShare)} rated Exceeding or above, against a ${pct(flag.thresholdValue)} guide.`,
     );
@@ -117,7 +132,7 @@ export function summarise(input: AssistantInput): AssistantAnswer {
     questions.push("Is the team reading Below the same way other teams are?");
   }
 
-  if (parentComparison && parentName) {
+  if (parentComparison && parentName && flag) {
     // Compare on the rule that fired. Telling a team flagged for Below
     // ratings how it compares on Exceeding+ answers a question nobody asked.
     const onBelowRule = triggered?.ruleKey === "BELOW_OVER_THRESHOLD";

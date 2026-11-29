@@ -103,7 +103,12 @@ function serialiseTeam(t: TeamNodeView): Record<string, unknown> {
     suppressed: false,
     headcount: t.view.distribution.headcount,
     exceedingPlusShare: t.view.distribution.exceedingPlusShare,
-    flagged: t.flag?.flagged ?? false,
+    // Omitted rather than defaulted to false when the caller may not know:
+    // `flagged: false` would be a lie, and an agent would repeat it
+    // confidently. Absent means "not yours to know", which is the truth.
+    ...(t.flag
+      ? { flagged: t.flag.flagged }
+      : { flagStatus: "withheld", flagStatusReason: "The flag is the agenda for the level above this team." }),
     levels: t.view.distribution.counts.map((c) => ({
       level: c.level.label,
       count: c.count,
@@ -233,7 +238,7 @@ export function createCalibrationMcpServer({ viewer }: { viewer: Viewer | null }
           // their own team's numbers without the wider roll-up.
           departmentHeadcount: view.root.distribution?.headcount ?? null,
           departmentExceedingPlusShare: view.root.distribution?.exceedingPlusShare ?? null,
-          departmentFlagged: view.root.flag?.flagged ?? null,
+          departmentFlagged: view.root.flag ? view.root.flag.flagged : null,
           threshold: view.root.flag?.thresholdValue ?? null,
           teams: view.children.map(serialiseTeam),
         });

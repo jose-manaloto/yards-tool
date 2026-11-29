@@ -367,3 +367,35 @@ test("signing in as an unknown person fails rather than inventing one", async ()
   assert.equal(result.isError, true);
   await client.close();
 });
+
+test("a team lead is told the flag is withheld, not that there is no flag", async () => {
+  // `flagged: false` would be a lie Mara's agent would repeat confidently.
+  const client = await connect(actAs(maraId));
+  const data = structured(
+    await client.callTool({
+      name: "get_department_view",
+      arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
+    }),
+  );
+  const product = team(data.teams as Json[], "Product");
+  assert.equal(product.flagged, undefined, "must not assert a flag status");
+  assert.equal(product.flagStatus, "withheld");
+  assert.ok(str(product.flagStatusReason).length > 10);
+  // The numbers she is entitled to are still there.
+  assert.equal(typeof product.exceedingPlusShare, "number");
+  await client.close();
+});
+
+test("the leader above the team is given the flag", async () => {
+  const client = await connect(actAs(belleId));
+  const data = structured(
+    await client.callTool({
+      name: "get_department_view",
+      arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
+    }),
+  );
+  const product = team(data.teams as Json[], "Product");
+  assert.equal(product.flagged, true);
+  assert.equal(product.flagStatus, undefined);
+  await client.close();
+});
