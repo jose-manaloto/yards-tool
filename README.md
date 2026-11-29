@@ -122,6 +122,12 @@ npm run db:seed:local
 npm run dev
 ```
 
+## Deployment
+
+Pushes to `main` deploy to production automatically. Migrations run before the
+build (`vercel-build`), and functions run in `syd1` so they sit beside the
+database rather than crossing the Pacific on every query.
+
 ## Continuous integration
 
 Every push and pull request runs the full suite against a Postgres service
