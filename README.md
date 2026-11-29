@@ -39,6 +39,59 @@ The second one is what stops a person being counted twice in a roll-up.
 - **The rules are pure functions.** `lib/rules.ts` has no database access, so
   every rule is tested directly.
 
+## Auth and permissions
+
+**Authentication is throwaway.** `/sign-in` is a person picker with no password.
+The cookie is HMAC-signed so it cannot be edited client-side, which is enough to
+demo the permissions layer honestly. `lib/session.ts` is the only module that
+would be replaced by a real identity provider; nothing downstream depends on how
+the viewer was identified.
+
+**Authorisation is real**, and derived from the org tree rather than a role
+column, so a reorg updates permissions without a data migration. The only
+explicit role is `HR_ADMIN`.
+
+| Action | Who |
+| --- | --- |
+| See a person's rating and evidence | the person, anyone in their reporting line, anyone leading their team or a team above it, HR admin |
+| Change a person's rating | the same, except never yourself — not even as HR admin |
+| See a team's aggregate | whoever leads that team or a team above it, HR admin |
+
+Membership is deliberately not enough to see your own team's aggregate. A
+distribution over a small group is close to individual data, and allowing it
+would let anyone walk upward to the department roll-up.
+
+For the same reason the department total is withheld from a team lead: they see
+their own team's numbers, but not a roll-up covering people outside their line,
+because the teams they cannot see would be recoverable by subtraction.
+
+## MCP
+
+`POST /api/mcp` exposes three read-only tools to an agent:
+`get_department_view`, `get_team_ratings`, `get_rating_history`.
+
+The agent is just another caller. Every tool goes through the same
+`lib/calibration.ts` choke point as the web UI, so it sees exactly what the
+person it acts for would see — enforced by the code path, not by prompt text.
+
+Auth is a bearer token (`MCP_TOKEN`) plus an `x-act-as` header carrying a signed
+viewer token. There is no ambient access: the agent always acts as a named
+person.
+
+Withheld from the agent by construction:
+
+- **self-assessments** — the gap between how someone rates themselves and how
+  their manager does is the most inferentially dangerous data here, and nothing
+  in a calibration session needs it
+- **writes** — every tool is `readOnlyHint`. The agent cannot propose or change
+  a rating.
+
+Mint a token for testing:
+
+```bash
+npx dotenv -e .env.local -- npx tsx scripts/act-as.ts "Belle" MEMBER
+```
+
 ## Connections
 
 App queries use the pooled `DATABASE_URL` (the `-pooler` host) through
@@ -61,8 +114,9 @@ npm run dev
 ## Tests
 
 ```bash
-npm test        # rules engine, no database needed
-npm run test:db # proves the database rejects bad writes
+npm test         # rules engine + permissions, no database needed
+npm run test:db  # proves the database rejects bad writes
+npm run test:mcp # agent sees exactly what its viewer may see (needs the app running)
 npm run test:all
 ```
 
