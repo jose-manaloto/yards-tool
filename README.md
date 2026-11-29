@@ -76,9 +76,14 @@ would repeat it confidently.
 
 ## MCP
 
-`POST /api/mcp` exposes four read-only tools to an agent:
+`POST /api/mcp` exposes read-only tools to an agent: `list_scope`,
 `get_department_view`, `get_team_ratings`, `get_rating_history`, and
-`decline_rating_recommendation`.
+`decline_rating_recommendation`, plus `list_people` and `sign_in_as`.
+
+`list_scope` exists because an agent that has to guess a group name cannot
+tell a typo from a refusal — both come back as "no access". It returns the
+cycles and the groups this viewer may open, with their ids, and leaks nothing:
+a group appears only if the viewer could already open it.
 
 The agent is just another caller. Every tool goes through the same
 `lib/calibration.ts` choke point as the web UI, so it sees exactly what the

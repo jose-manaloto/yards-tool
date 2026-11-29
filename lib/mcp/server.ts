@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Viewer } from "../authz";
 import { checkRefusal } from "../assistant";
+import { listScope } from "./scope";
 import { listSignInOptions, signInByEmployeeId } from "./sign-in";
 import {
   AccessDeniedError,
@@ -141,6 +142,14 @@ export function createCalibrationMcpServer({
         "server mints the token; you cannot construct one. Choosing who to act as",
         "grants nothing extra — you get exactly that person's access.",
         "",
+        "Then call list_scope. It returns the cycles and the groups this person may",
+        "open, with their ids. Do not guess a name: a group you cannot see and a",
+        "group that does not exist look the same from here.",
+        "",
+        "A withheld field is not a refusal. flagStatus: 'withheld' means this person",
+        "is not told whether that group was flagged — the data you did get is still",
+        "good. Say so plainly rather than reporting an access problem.",
+        "",
         "You may: summarise how a group compares to its parent, state which rule was",
         "triggered and by how much, surface the evidence already written by managers,",
         "and suggest fair, open questions for the discussion.",
@@ -241,11 +250,24 @@ export function createCalibrationMcpServer({
   );
 
   server.registerTool(
+    "list_scope",
+    {
+      title: "What you can look at",
+      description:
+        "Cycles, and the groups this person may open, with their ids. Call this before the other tools rather than guessing a name.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    async () =>
+      toolResult(async () => withBoundary(await listScope(requireViewer(viewer)))),
+  );
+
+  server.registerTool(
     "get_department_view",
     {
       title: "Department calibration view",
       description:
-        "Distribution and flag status for a department and the teams beneath it. Groups that are suppressed for privacy are returned as suppressed, without numbers.",
+        "Distribution for a group and everything beneath it. Takes any group name from list_scope — a department or a single team. Groups suppressed for privacy come back without numbers, and flagStatus is 'withheld' when the caller may not be told whether a group was flagged.",
       inputSchema: {
         cycleName,
         departmentName: z.string().trim().min(1).max(120),

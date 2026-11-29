@@ -102,6 +102,7 @@ test("an agent can list the calibration tools", async () => {
     "get_rating_history",
     "get_team_ratings",
     "list_people",
+    "list_scope",
     "sign_in_as",
   ]);
   // Every tool is read-only: the agent cannot change a rating.
@@ -397,5 +398,47 @@ test("the leader above the team is given the flag", async () => {
   const product = team(data.teams as Json[], "Product");
   assert.equal(product.flagged, true);
   assert.equal(product.flagStatus, undefined);
+  await client.close();
+});
+
+// --- discovery: an agent should not have to guess a name or an id ---
+
+test("list_scope returns only the groups the viewer may open", async () => {
+  const forBelle = structured(
+    await (await connect(actAs(belleId))).callTool({ name: "list_scope", arguments: {} }),
+  );
+  const forMara = structured(
+    await (await connect(actAs(maraId))).callTool({ name: "list_scope", arguments: {} }),
+  );
+
+  const belleGroups = (forBelle.groups as Json[]).map((g) => g.name);
+  const maraGroups = (forMara.groups as Json[]).map((g) => g.name);
+
+  assert.ok(belleGroups.includes("Product department"));
+  assert.deepEqual(maraGroups, ["Product"], "a team lead sees only their own team");
+  assert.ok((forBelle.cycles as Json[]).length > 0, "cycles are discoverable too");
+});
+
+test("list_scope carries ids, so get_team_ratings needs no guessing", async () => {
+  const client = await connect(actAs(maraId));
+  const scope = structured(await client.callTool({ name: "list_scope", arguments: {} }));
+  const product = (scope.groups as Json[])[0];
+  const cycle = (scope.cycles as Json[])[0];
+
+  const ratings = structured(
+    await client.callTool({
+      name: "get_team_ratings",
+      arguments: { cycleName: str(cycle.name), teamId: str(product.teamId) },
+    }),
+  );
+  assert.ok((ratings.ratings as Json[]).length > 0, "the id from list_scope works");
+  await client.close();
+});
+
+test("a member with no groups is told so, rather than given an empty list", async () => {
+  const client = await connect(actAs(anaId));
+  const scope = structured(await client.callTool({ name: "list_scope", arguments: {} }));
+  assert.equal((scope.groups as Json[]).length, 0);
+  assert.match(str(scope.note), /lead no groups/i);
   await client.close();
 });
