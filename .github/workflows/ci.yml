@@ -51,15 +51,15 @@ jobs:
 
       - run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
       - name: Unit tests
-        # Rules, permissions and the assistant need no database at all.
+        # Rules, permissions and the assistant are pure functions — no
+        # database, no generated types, so these can run first and fail fast.
         run: npm test
+
+      - name: Generate the Prisma client
+        # The seed and the constraint tests import it, and it is generated
+        # into node_modules rather than committed.
+        run: npx prisma generate
 
       - name: Migrate
         run: npx prisma migrate deploy
@@ -73,7 +73,16 @@ jobs:
         run: npx tsx --test tests/constraints.test.ts
 
       - name: Build
+        # Must come before typecheck: it generates the Prisma client and
+        # Next's route types (PageProps, LayoutProps), which tsc needs and
+        # which are not in the repo.
         run: npm run build
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
 
       - name: Start the app
         run: |
