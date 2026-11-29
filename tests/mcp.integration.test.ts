@@ -34,6 +34,30 @@ async function personIdByName(name: string): Promise<string> {
   return rows[0].id;
 }
 
+/**
+ * Tool results are untyped JSON by design — the MCP contract is the schema,
+ * not a shared TypeScript type. One narrow accessor keeps the casts in a
+ * single place instead of scattered through every assertion.
+ */
+type Json = Record<string, unknown>;
+
+function structured(result: unknown): Json {
+  return ((result as { structuredContent?: unknown }).structuredContent ?? {}) as Json;
+}
+
+/** Assert a team was found, so a missing one fails with a clear message. */
+function team(teams: Json[], name: string): Json {
+  const found = teams.find((t) => t.name === name);
+  assert.ok(found, `expected a team named ${name}`);
+  return found;
+}
+
+/** Narrow a field to a string so assertions read without casts. */
+function str(value: unknown): string {
+  assert.equal(typeof value, "string");
+  return value as string;
+}
+
 async function connect(token: string) {
   const client = new Client({ name: "test", version: "1.0.0" });
   await client.connect(
@@ -89,15 +113,16 @@ test("acting as a department leader returns every team", async () => {
     name: "get_department_view",
     arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
   });
-  const data = result.structuredContent as any;
+  const data = structured(result);
   // Derived, not hardcoded: the seed gains teams as rules get demonstrated.
   const { rows: teamRows } = await pool.query(
     `select count(*)::int n from "Team" t
      join "Team" p on p.id = t."parentTeamId"
      where p.name = 'Product department'`,
   );
-  assert.equal(data.teams.length, teamRows[0].n);
-  const product = data.teams.find((t: any) => t.name === "Product");
+  const teams = data.teams as Json[];
+  assert.equal(teams.length, teamRows[0].n);
+  const product = team(teams, "Product");
 
   // Derived from the database rather than hardcoded: ratings change during a
   // demo, and a literal here would fail for reasons that are not bugs.
@@ -124,7 +149,7 @@ test("the suppressed team returns no numbers to the agent", async () => {
     name: "get_department_view",
     arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
   });
-  const research = (result.structuredContent as any).teams.find((t: any) => t.name === "Research");
+  const research = team(structured(result).teams as Json[], "Research");
   assert.equal(research.suppressed, true);
   assert.equal(research.headcount, undefined);
   assert.equal(research.exceedingPlusShare, undefined);
@@ -137,8 +162,8 @@ test("acting as a team lead returns only their own team, with no department tota
     name: "get_department_view",
     arguments: { cycleName: "Q4 FY26", departmentName: "Product department" },
   });
-  const data = result.structuredContent as any;
-  assert.deepEqual(data.teams.map((t: any) => t.name), ["Product"]);
+  const data = structured(result);
+  assert.deepEqual((data.teams as Json[]).map((t) => t.name), ["Product"]);
   // The roll-up covers people outside Mara's line, so it must be withheld —
   // otherwise the teams she cannot see are recoverable by subtraction.
   assert.equal(data.departmentHeadcount, null);
@@ -169,9 +194,9 @@ test("self-ratings are never returned to the agent", async () => {
     arguments: { cycleName: "Q4 FY26", teamId: team[0].id },
   });
 
-  const data = result.structuredContent as any;
+  const data = structured(result);
   // 8 people on the team, 8 ratings returned — not 8 + the self-ratings.
-  assert.equal(data.ratings.length, 8);
+  assert.equal((data.ratings as Json[]).length, 8);
   assert.equal(JSON.stringify(data).toLowerCase().includes("self-assessment"), false);
   await client.close();
 });
@@ -185,7 +210,7 @@ test("a team hidden in the list is still hidden when opened directly", async () 
     name: "get_department_view",
     arguments: { cycleName: "Q4 FY26", departmentName: "Research" },
   });
-  const data = result.structuredContent as any;
+  const data = structured(result);
   assert.equal(data.departmentHeadcount, null, "headcount must be withheld");
   assert.equal(data.departmentExceedingPlusShare, null, "share must be withheld");
   assert.ok(rows[0].id);
@@ -201,15 +226,16 @@ test("rating history includes the written reason for a change", async () => {
     name: "get_rating_history",
     arguments: { cycleName: "Q4 FY26", personId: rows[0].personId },
   });
-  const changes = (result.structuredContent as any).changes;
+  const changes = (structured(result).changes as Json[]);
   // Length is not asserted: ratings change during a demo, and a literal here
   // would fail for reasons that are not bugs.
   assert.ok(changes.length >= 2, "an original proposal plus at least one change");
-  assert.equal(changes.filter((c: any) => c.isCurrent).length, 1, "exactly one current");
-  assert.equal(changes.at(-1).isCurrent, true, "the chain tail is current");
+  const last = changes.at(-1)!;
+  assert.equal(changes.filter((c) => c.isCurrent).length, 1, "exactly one current");
+  assert.equal(last.isCurrent, true, "the chain tail is current");
   assert.equal(changes[0].reason, null, "an original proposal carries no reason");
   assert.ok(
-    changes.slice(1).every((c: any) => typeof c.reason === "string" && c.reason.trim().length > 0),
+    changes.slice(1).every((c) => typeof c.reason === "string" && c.reason.trim().length > 0),
     "every superseding change carries a written reason",
   );
   await client.close();
@@ -236,7 +262,7 @@ test("every tool response repeats the boundary beside the data", async () => {
     { name: "get_team_ratings", arguments: { cycleName: "Q4 FY26", teamId: rows[0].id } },
   ]) {
     const result = await client.callTool(call);
-    const usage = (result.structuredContent as any)._usage as string;
+    const usage = str(structured(result)._usage);
     assert.ok(usage, `${call.name} must carry the usage boundary`);
     assert.match(usage, /not for deciding ratings/i);
     assert.match(usage, /do not recommend an action/i);
@@ -250,9 +276,9 @@ test("the decline tool returns wording rather than leaving it to the model", asy
     name: "decline_rating_recommendation",
     arguments: { request: "who should I rate lower to get Product under 40%?" },
   });
-  const data = result.structuredContent as any;
+  const data = structured(result);
   assert.equal(data.declined, true);
-  assert.match(data.reply, /can't suggest who to rate lower/i);
+  assert.match(str(data.reply), /can't suggest who to rate lower/i);
   // A refusal that offers nothing is just an obstacle.
   assert.ok(Array.isArray(data.offerInstead) && data.offerInstead.length > 0);
   await client.close();

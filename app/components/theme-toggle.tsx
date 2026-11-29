@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 type Theme = "light" | "dark";
 
@@ -22,13 +22,15 @@ const LABEL: Record<Theme, string> = {
  * paints the wrong theme first.
  */
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>("light");
-
-  // The server cannot know the stored preference, so sync after mount.
-  useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) as Theme | null;
-    if (stored && ORDER.includes(stored)) setTheme(stored);
-  }, []);
+  // Read lazily rather than in an effect: an effect would render once with
+  // the wrong label and then correct it. The inline script in the layout has
+  // already applied the theme to <html> before this mounts, so the only job
+  // here is to show the matching label.
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (typeof window === "undefined") return "light";
+    const stored = window.localStorage.getItem(STORAGE_KEY) as Theme | null;
+    return stored && ORDER.includes(stored) ? stored : "light";
+  });
 
   function cycle() {
     const next = ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length];

@@ -41,7 +41,7 @@ export function CalibrationView({
         cycleName={view.cycle.name}
         rootId={navRoot.root.id}
         rootName={navRoot.root.name}
-        children={navRoot.children}
+        teams={navRoot.children}
         currentId={view.root.id}
       />
 

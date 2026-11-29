@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A superseded run tells you nothing useful, so cancel it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    # CI runs its own Postgres rather than touching Neon. The constraint tests
+    # write rows, and a shared database would make them order-dependent and
+    # let a failed run leave debris behind.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: yards_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # Pooled and direct are the same host here: there is no PgBouncer in
+      # front of the service container, and nothing in the tests depends on
+      # the difference.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/yards_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/yards_test
+      DEMO_SESSION_SECRET: ci-session-secret-not-used-anywhere-real
+      MCP_TOKEN: ci-mcp-token-not-used-anywhere-real
+      MCP_TEST_URL: http://localhost:3000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        # Rules, permissions and the assistant need no database at all.
+        run: npm test
+
+      - name: Migrate
+        run: npx prisma migrate deploy
+
+      - name: Seed
+        run: npx tsx prisma/seed.ts
+
+      - name: Database constraint tests
+        # Proves the database rejects a second active rating, a change with no
+        # reason, and a self-rating twice in a cycle.
+        run: npx tsx --test tests/constraints.test.ts
+
+      - name: Build
+        run: npm run build
+
+      - name: Start the app
+        run: |
+          npm start -- -p 3000 &
+          npx wait-on http://localhost:3000/sign-in --timeout 60000
+
+      - name: MCP integration tests
+        # Proves an agent sees exactly what the person it acts for may see,
+        # and that the refusal harness is in place.
+        run: npx tsx --test tests/mcp.integration.test.ts

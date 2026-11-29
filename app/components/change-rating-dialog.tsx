@@ -47,7 +47,6 @@ export function ChangeRatingDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [mounted, setMounted] = useState(false);
   const [state, formAction, pending] = useActionState<ChangeRatingState, FormData>(
     changeRatingAction,
     {},
@@ -55,13 +54,11 @@ export function ChangeRatingDialog({
   const [selected, setSelected] = useState(currentLevelId);
   const [reason, setReason] = useState("");
 
+  // The dialog only renders in the browser — it is mounted by a click — so
+  // the ref is attached by the time this runs.
   useEffect(() => {
-    setMounted(true);
+    ref.current?.showModal();
   }, []);
-
-  useEffect(() => {
-    if (mounted) ref.current?.showModal();
-  }, [mounted]);
 
   // Close on success, once the server has confirmed. Closing optimistically
   // would hide a refusal the person needs to see.
@@ -74,8 +71,6 @@ export function ChangeRatingDialog({
 
   const unchanged = selected === currentLevelId;
   const reasonTooShort = reason.trim().length < 10;
-
-  if (!mounted) return null;
 
   return createPortal(
     <dialog ref={ref} className="dialog" onClose={onClose}>
@@ -154,7 +149,7 @@ export function ChangeRatingDialog({
             placeholder="What changed your view? Point at the work, not the distribution."
           />
           <span className="note">
-            Kept with the rating permanently, and visible to this person's leaders.
+            Kept with the rating permanently, and visible to this person\u2019s leaders.
           </span>
         </label>
 

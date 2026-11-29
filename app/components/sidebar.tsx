@@ -9,13 +9,13 @@ export function Sidebar({
   cycleName,
   rootId,
   rootName,
-  children,
+  teams,
   currentId,
 }: {
   cycleName: string;
   rootId: string;
   rootName: string;
-  children: TeamNodeView[];
+  teams: TeamNodeView[];
   currentId: string;
 }) {
   return (
@@ -29,7 +29,7 @@ export function Sidebar({
         >
           {rootName}
         </Link>
-        {children.map((team) => (
+        {teams.map((team) => (
           <NavNode key={team.id} team={team} depth={1} currentId={currentId} />
         ))}
       </div>
